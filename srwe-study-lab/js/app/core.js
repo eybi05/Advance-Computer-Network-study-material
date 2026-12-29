@@ -6,7 +6,7 @@
 
   /* ---------------- storage (never throws) ---------------- */
   const KEY = 'srwe-study-lab.v1';
-  const blank = () => ({ v: 1, read: {}, understood: {}, explain: {}, quiz: { attempts: [], q: {} }, cards: {}, drills: {}, labs: {}, tlabs: {}, settings: { theme: 'system' }, days: [] });
+  const blank = () => ({ v: 1, read: {}, understood: {}, explain: {}, quiz: { attempts: [], q: {} }, cards: {}, drills: {}, labs: {}, tlabs: {}, settings: { theme: 'system' } });
   let state = blank();
   let storageOk = true;
   try {
@@ -30,22 +30,6 @@
   App.resetAll = function () { state = blank(); App.save(true); };
   App.exportJson = () => JSON.stringify(state);
   App.importJson = function (txt) { const o = JSON.parse(txt); if (!o || o.v !== 1) throw new Error('Not a SRWE Study Lab backup'); state = migrate(Object.assign(blank(), o)); App.save(true); };
-  App.touchDay = function () {
-    const d = new Date().toISOString().slice(0, 10);
-    if (state.days[state.days.length - 1] !== d) { state.days.push(d); if (state.days.length > 400) state.days.shift(); App.save(); }
-  };
-  App.streak = function () {
-    let n = 0;
-    const set = new Set(state.days);
-    const day = new Date();
-    for (;;) {
-      const s = day.toISOString().slice(0, 10);
-      if (!set.has(s)) { if (n === 0) { day.setDate(day.getDate() - 1); if (set.has(day.toISOString().slice(0, 10))) continue; } break; }
-      n++;
-      day.setDate(day.getDate() - 1);
-    }
-    return n;
-  };
 
   /* ---------------- DOM helpers ---------------- */
   App.h = function h(tag, attrs, ...kids) {
@@ -194,30 +178,16 @@
     return ['read', 'understand', 'practice', 'apply'].reduce((n, k) => n + (s[k] === 'on' ? 1 : s[k] === 'half' ? 0.5 : 0), 0) / 4;
   };
   App.modulePct = (m) => m.topics.reduce((n, t) => n + App.topicPct(t), 0) / m.topics.length;
-  App.overallPct = () => { const ts = App.topics(); return ts.reduce((n, t) => n + App.topicPct(t), 0) / ts.length; };
+  /* An exam area is done when its check was passed. */
+  App.areaScope = (a) => 'area:' + a.id;
+  App.areaDone = (a) => App.bestQuiz(App.areaScope(a)) >= 0.8;
   App.ledRow = function (t) {
     const s = App.stages(t);
     const names = { read: 'Read', understand: 'Understand', practice: 'Practice', apply: 'Apply' };
     return App.h('span', { class: 'leds', title: Object.keys(names).map((k) => names[k] + ': ' + (s[k] === 'on' ? 'done' : s[k] === 'half' ? 'in progress' : 'not started')).join(' · ') },
       ...Object.keys(names).map((k) => App.led(s[k])));
   };
-  App.nextStep = function () {
-    for (const t of App.topics()) {
-      const s = App.stages(t);
-      for (const k of ['read', 'understand', 'practice', 'apply']) if (s[k] !== 'on') return { topic: t, stage: k };
-    }
-    return null;
-  };
   App.qStat = (id) => state.quiz.q[id] || { right: 0, wrong: 0 };
-  App.weakTopics = function () {
-    const out = [];
-    for (const t of App.topics()) {
-      let r = 0, w = 0;
-      for (const q of App.questionsFor(t.id)) { const s = state.quiz.q[q.id]; if (s) { r += s.right; w += s.wrong; } }
-      if (r + w >= 3) out.push({ t, acc: r / (r + w), n: r + w });
-    }
-    return out.sort((a, b) => a.acc - b.acc).filter((x) => x.acc < 0.8).slice(0, 4);
-  };
   App.mistakes = () => SRWE.quiz.filter((q) => state.quiz.q[q.id] && state.quiz.q[q.id].lastWrong);
 
   /* ---------------- spaced repetition (SM-2 style, day granularity) ---------------- */
@@ -280,7 +250,6 @@
       if (root.__srweErrors) root.__srweErrors.push(String(e && e.stack || e));
     }
     if (App.afterRender) App.afterRender(name, arg);
-    App.touchDay();
   };
   App.pageHead = function (parent, opts) {
     const h = App.h;

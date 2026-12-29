@@ -65,7 +65,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /* ---------- test harness ---------- */
 let pass = 0, fail = 0;
 const failures = [];
+/* UI_ONLY / UI_SKIP (regular expressions on the check name) run part of the suite, e.g. two parts side by side */
+const part = (v) => process.env[v] && new RegExp(process.env[v]);
+const ONLY = part('UI_ONLY'), SKIP = part('UI_SKIP');
 async function check(name, fn) {
+  if ((ONLY && !ONLY.test(name)) || (SKIP && SKIP.test(name))) return;
   try { await fn(); pass++; console.log('  ok   ' + name); } catch (e) { fail++; failures.push(name + ': ' + (e && e.message)); console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
@@ -108,10 +112,80 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
   await sleep(1500);
 
   const nMods = await evaluate('SRWE.App.modules().length');
-  await check('dashboard renders every module and no errors', async () => {
-    assert((await evaluate("document.querySelectorAll('.modcard').length")) === nMods, 'module cards');
+  await check('home: twelve areas, one main action, five menu entries', async () => {
+    assert(await evaluate("document.querySelectorAll('.area-row').length") === 12, 'areas');
+    assert(await evaluate("document.querySelectorAll('#page .btn.primary').length") === 1, 'more than one main action');
+    assert(await evaluate("document.querySelector('.home-go').getAttribute('href') === '#a-' + SRWE.course.exam.areas[0].id"), 'does not start with the first area');
+    assert(await evaluate("document.querySelectorAll('.rail .nav-link').length") === 5, 'menu entries');
     assert(!(await errors()), await errors());
-    await shot('ui-dashboard');
+    await shot('ui-home');
+  });
+
+  await check('all material: every module and every practice page is still reachable', async () => {
+    await go('all');
+    assert((await evaluate("document.querySelectorAll('.modcard').length")) === nMods, 'module cards');
+    const hrefs = await evaluate("[...document.querySelectorAll('#page .btn-row a')].map(a => a.getAttribute('href').slice(1))");
+    assert(hrefs.length === 9, 'practice links');
+    for (const r of hrefs) { await go(r); assert(await evaluate("!!document.querySelector('#page h1')") && await evaluate("document.querySelector('.crumbs a').getAttribute('href')") === '#all', r); }
+    await shot('ui-all');
+  });
+
+  await check('exam areas: every page renders with its points, work and check', async () => {
+    for (const a of await evaluate('SRWE.course.exam.areas.map(a => ({ id: a.id, points: a.points.length, drills: a.drills.length, lab: a.lab }))')) {
+      await go('a-' + a.id);
+      assert(await evaluate("document.querySelectorAll('.area-part').length") === 3 && await evaluate("document.querySelectorAll('.points li').length") === a.points, a.id + ': parts');
+      assert(await evaluate("document.querySelectorAll('.do-row').length") === a.drills, a.id + ': drills');
+      if (a.lab) assert(await evaluate("!!document.querySelector('a[href=\"#lab-" + a.lab + "\"]')"), a.id + ': lab');
+      assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), a.id + ' scrolls sideways');
+      await shot('ui-area-' + a.id);
+    }
+    assert(!(await errors()), await errors());
+  });
+
+  await check('exam area: a drill runs inside the page and its light turns on', async () => {
+    await go('a-acl');
+    await evaluate("document.querySelector('.do-row').click(); true");
+    const steps = await evaluate("SRWE.drills.find(d => d.id === 'd-acl-std').steps.map(s => s.answer)");
+    await typeIn('wrong command');
+    assert(/not the command/.test(await termText()), 'wrong command accepted');
+    await shot('ui-area-drill');
+    for (const s of steps) await typeIn(s);
+    assert(await evaluate("document.querySelector('.do-row .led').className") === 'led on big' && await evaluate("!document.querySelector('.done-banner').hidden"), 'drill not done');
+  });
+
+  await check('exam area: failing the check keeps it open, passing completes it and offers the next', async () => {
+    await go('a-basics');
+    const answer = (right) => evaluate(`(async function(){
+      const real = SRWE.course.exam.areas[0].check;
+      [...document.querySelectorAll('#check button')].find(b => /check|New set/i.test(b.textContent)).click();
+      for (let i = 0; i < 5; i++) {
+        const text = document.querySelector('#check .qtext').textContent;
+        const div = document.createElement('div');
+        const q = SRWE.quiz.find(q => { div.innerHTML = q.q; return real.includes(q.id) && div.textContent === text; });
+        const input = document.querySelector('#check .qcard input[type=text]');
+        if (q.type === 'cli') { input.value = ${right} ? q.answer : 'zzz'; input.dispatchEvent(new Event('input', { bubbles: true })); }
+        else {
+          const want = q.type === 'multi' ? q.o.slice(0, q.n) : [q.o[0]];
+          const plain = (s) => { div.innerHTML = s; return div.textContent.trim(); };
+          const opts = [...document.querySelectorAll('#check .opt')];
+          const good = opts.filter(o => want.some(w => o.textContent.includes(plain(w))));
+          const pick = ${right} ? good : opts.filter(o => !good.includes(o)).slice(0, want.length);
+          pick.forEach(o => (o.querySelector('input') || o).click());
+        }
+        const p = document.querySelector('#check .quiz .btn.primary'); p.click(); p.click();
+      }
+      return document.querySelector('#check .result-hero').innerText; })()`);
+    const bad = await answer(false);
+    assert(/0 of 5/.test(bad), 'expected 0 of 5: ' + bad);
+    assert(!(await evaluate("SRWE.App.areaDone(SRWE.course.exam.areas[0])")) && await evaluate("!document.querySelector('.area-next .primary')"), 'failed check completed the area');
+    const good = await answer(true);
+    assert(/5 of 5/.test(good), 'expected 5 of 5: ' + good);
+    assert(await evaluate("document.querySelector('.area-next .primary').getAttribute('href')") === '#a-vlans', 'next area not offered');
+    await shot('ui-area-passed');
+    await go('home');
+    assert(await evaluate("document.querySelector('.home-go').getAttribute('href')") === '#a-vlans', 'home does not continue');
+    await go('quiz-mistakes');
+    assert(await evaluate("!!document.querySelector('.quiz')"), 'missed questions are not under My mistakes');
   });
 
   /* Packet Tracer output for a solved lab, from the test fixtures */
@@ -297,35 +371,35 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     assert(/1 of 40 correct/.test(await evaluate("document.querySelector('.result-hero').innerText")), 'result ' + (await evaluate("document.querySelector('.result-hero').innerText")));
   });
 
-  await check('exam prep: countdown, every announced area, labs, command sheet, and before/after states', async () => {
-    await go('prep');
-    assert(await evaluate("document.querySelectorAll('.prep-area').length") === 12, 'areas');
-    assert(await evaluate("document.querySelectorAll('.sheet-block').length === SRWE.course.exam.sheet.length"), 'command sheet');
+  await check('countdown states, exam facts, phone layout and the printed command sheet', async () => {
+    await go('home');
     assert((await evaluate("document.getElementById('page').innerText")).includes('VPN'), 'exclusion not shown');
     const c = await evaluate("(function(){ const s = Date.parse(SRWE.course.exam.start), e = Date.parse(SRWE.course.exam.end), f = SRWE.App.examCountdown; return [f(s - 90060000), f(s - 5400000), f(s + 1000), f(e + 1000)]; })()");
     assert(JSON.stringify(c) === JSON.stringify(['1 day 1 h 1 min', '1 h 30 min', 'in progress', null]), JSON.stringify(c));
-    assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), 'page scrolls sideways');
-    await shot('ui-prep');
     await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await sleep(200);
-    assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), 'sideways scroll on a phone');
-    await shot('ui-prep-phone');
+    for (const r of ['home', 'a-ospf', 'sheet', 'all']) {
+      await go(r);
+      assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), r + ': sideways scroll on a phone');
+      await shot('ui-phone-' + r);
+    }
     await cmd('Emulation.clearDeviceMetricsOverride');
+    await go('sheet');
+    assert(await evaluate("document.querySelectorAll('.sheet-block').length === SRWE.course.exam.areas.reduce((n, a) => n + a.cmds.length, 0)"), 'command sheet');
     await cmd('Emulation.setEmulatedMedia', { media: 'print' });
     await evaluate("document.body.classList.add('print-sheet'); true");
-    const seen = await evaluate("['#sheet', '.rail', '.topbar', '.prep-areas', '.prep-top'].map(q => document.querySelector(q).getClientRects().length > 0)");
+    const seen = await evaluate("['#sheet', '.rail', '.topbar', '.page-head'].map(q => document.querySelector(q).getClientRects().length > 0)");
     const wide = await evaluate("document.querySelector('#sheet').getBoundingClientRect().width / window.innerWidth");
-    await shot('ui-prep-print');
     await evaluate("document.body.classList.remove('print-sheet'); true");
     await cmd('Emulation.setEmulatedMedia', { media: '' });
-    assert(JSON.stringify(seen) === '[true,false,false,false,false]' && wide > 0.9, 'print: visible ' + seen + ', sheet width ' + wide);
+    assert(JSON.stringify(seen) === '[true,false,false,false]' && wide > 0.9, 'print: visible ' + seen + ', sheet width ' + wide);
     const e = await errors();
     assert(!e, e);
   });
 
   await check('extra modules are gone, and old links to them do not break', async () => {
-    assert(await evaluate("[...document.querySelectorAll('.rail a')].every(a => !/^(7|8|9|15|16)\\. /.test(a.textContent))"), 'extra module in the menu');
-    for (const r of ['m7', 't-9.2-read', 'lab-m15-static-routes', 'tlab-9.3.3', 'drill-d-dhcp', 'exam-m7-9', 'exam-m7-9-go', 'quiz-7.1', 'quiz-m7', 'cards-m7', 'cards-7.1']) {
+    await go('all');
+    assert(await evaluate("[...document.querySelectorAll('.modnum')].every(a => !/ (7|8|9|15|16)$/.test(a.textContent))"), 'extra module listed');
+    for (const r of ['prep', 'a-nothing', 'm7', 't-9.2-read', 'lab-m15-static-routes', 'tlab-9.3.3', 'drill-d-dhcp', 'exam-m7-9', 'exam-m7-9-go', 'quiz-7.1', 'quiz-m7', 'cards-m7', 'cards-7.1']) {
       await go(r);
       const e = await errors();
       assert(!e && await evaluate("!!document.querySelector('#page h1, #page .empty') && !/went wrong/.test(document.getElementById('page').innerText)"), r + ': ' + (e || 'broken page'));
@@ -413,7 +487,6 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     await go('tlabs');
     const n = await evaluate('SRWE.teacherLabs.length');
     assert(n > 0 && await evaluate("document.querySelectorAll('a.list-item[href^=\"#tlab-\"]').length") === n, 'activity list');
-    assert(await evaluate("/Instructor's labs\\s*0\\/" + n + "/.test(document.getElementById('rail').innerText)"), 'rail count');
     await go('tlab-3.4.5');
     assert(await evaluate("document.querySelectorAll('.topo svg text').length >= 9"), 'topology');
     assert(await evaluate("decodeURIComponent(document.querySelector('a[download$=\".pka\"]').href).endsWith(\"teacher's lab/3.4.5 Packet Tracer - Configure Trunks.pka\")"), 'download link');

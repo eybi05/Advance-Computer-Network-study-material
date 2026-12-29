@@ -200,7 +200,20 @@ test('course exam: dates parse, every area names real topics, VPN is out of scop
   assert(C.exam.areas.length === 12, 'the announcement lists 12 areas');
   for (const a of C.exam.areas) { assert(a.topics.length, a.title); for (const t of a.topics) assert(topics[t], a.title + ': unknown topic ' + t); }
   for (const t of scopeTopics) assert(!/VPN|IPsec/i.test(topics[t].title), 'VPN topic ' + t + ' is in scope');
-  for (const id of C.exam.labs) assert(SRWE.labs.some((l) => l.id === id), 'unknown lab ' + id);
+});
+test('exam areas: complete, short, and every drill, lab and check question belongs to the area', () => {
+  assert(new Set(C.exam.areas.map((a) => a.id)).size === 12, 'area ids repeat');
+  for (const a of C.exam.areas) {
+    assert(/^[a-z-]+$/.test(a.id) && a.short && a.idea && a.traps.length, a.id + ': incomplete');
+    assert(a.points.length >= 5 && a.points.length <= 10, a.id + ': ' + a.points.length + ' points');
+    assert(a.points.join(' ').replace(/<[^>]+>/g, '').split(/\s+/).length <= 230, a.id + ': too long to be main points');
+    for (const id of a.drills) assert(SRWE.drills.some((d) => d.id === id && a.topics.includes(d.t)), a.id + ': drill ' + id);
+    if (a.lab) assert(SRWE.labs.some((l) => l.id === a.lab && l.topics.some((t) => a.topics.includes(t))), a.id + ': lab ' + a.lab);
+    if (a.say) assert(a.topics.includes(a.say) && topics[a.say].understand.explain.length, a.id + ': say ' + a.say);
+    assert(a.lab || a.say, a.id + ': nothing to do');
+    assert(new Set(a.check).size === a.check.length && a.check.length >= 10, a.id + ': check pool');
+    for (const id of a.check) assert(SRWE.quiz.some((q) => q.id === id && a.topics.includes(q.t)), a.id + ': question ' + id);
+  }
 });
 test('every exam area has single-answer, multiple-answer and open-ended questions', () => {
   for (const a of C.exam.areas) for (const type of ['mc', 'multi', 'open']) {

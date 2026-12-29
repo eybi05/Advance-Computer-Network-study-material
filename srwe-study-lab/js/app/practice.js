@@ -258,7 +258,7 @@
         h('div', { class: 'result-hero' }, ring(p), h('div', null,
           h('h2', { style: { margin: 0 } }, score + ' of ' + questions.length + ' correct'),
           h('p', { class: 'muted', style: { margin: '6px 0 0' } }, timeout ? 'Time ran out. ' : '', pass ? 'Passed. 80% or more is the target.' : 'The target is 80%. Review the explanations below, then try again.'))),
-        perTopic(results),
+        results.length > 10 ? perTopic(results) : null,
         h('div', { class: 'btn-row' },
           results.some((r) => !r.ok) ? h('button', { class: 'btn primary', type: 'button', onclick: () => { container.innerHTML = ''; Practice.runQuiz(container, results.filter((r) => !r.ok).map((r) => r.q), Object.assign({}, opts, { scope: 'retry', exam: false, timeLimit: null, title: 'Retry' })); } }, App.icon('reset', 16), 'Retry the ones I missed') : null,
           opts.again ? h('button', { class: 'btn', type: 'button', onclick: opts.again }, 'New set of questions') : null,
@@ -291,6 +291,11 @@
     if (!arg) return quizHome(page);
     let qs, scope, title, back = 'quiz';
     const again = () => App.render();
+    if (arg === 'mistakes' && !App.mistakes().length) {
+      App.pageHead(page, { title: 'My mistakes' });
+      page.appendChild(h('div', { class: 'empty' }, 'Nothing to retry. Questions you get wrong in any check or exam are collected here.'));
+      return;
+    }
     if (arg === 'mistakes') { qs = App.shuffle(App.mistakes()); scope = 'mistakes'; title = 'Mistakes'; }
     else if (arg === 'mixed') { qs = App.shuffle(SRWE.quiz).slice(0, 20); scope = 'mixed'; title = 'Mixed review'; }
     else if (/^m\d+$/.test(arg)) {
@@ -303,13 +308,13 @@
       if (!t) { page.appendChild(h('div', { class: 'empty' }, 'Unknown quiz ' + arg)); return; }
       qs = App.shuffle(App.questionsFor(arg)); scope = 'topic:' + arg; title = 'Topic ' + arg; back = 't-' + arg + '-practice';
     }
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Quizzes', href: 'quiz' }, { label: title }], title: title + ' quiz',
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Quizzes', href: 'quiz' }, { label: title }], title: title + ' quiz',
       lead: qs.length + ' questions. Press 1–9 to pick an option and Enter to check.' });
     Practice.runQuiz(page, qs, { scope, title, again, back });
   });
 
   function quizHome(page) {
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Quizzes' }], title: 'Quizzes',
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Quizzes' }], title: 'Quizzes',
       lead: SRWE.quiz.length + ' questions across all ' + App.topics().length + ' topics: multiple choice, ordering, matching, typed IOS commands and open-ended questions. Every answer comes with an explanation.' });
     const mistakes = App.mistakes();
     const best = (s) => { const b = App.bestQuiz(s); return b === null ? h('span', { class: 'pill' }, 'not taken') : h('span', { class: 'pill ' + (b >= 0.8 ? 'ok' : 'warn') }, 'best ' + Math.round(b * 100) + '%'); };
@@ -334,7 +339,7 @@
     const key = (arg || '').replace(/-go$/, '');
     const ex = EXAMS.find((e) => e.key === key);
     if (!ex) {
-      App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Practice exams' }], title: 'Practice exams',
+      App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Practice exams' }], title: 'Practice exams',
         lead: 'A mock of the announced final, one exam per checkpoint of the course, and a full review. Questions are balanced across their topics, the clock runs, and you get no feedback until you finish.' });
       page.appendChild(h('div', { class: 'list' }, ...EXAMS.map((e) => {
         const b = App.bestQuiz(examScope(e.key)) !== null ? App.bestQuiz(examScope(e.key)) : e.key === 'm1-4' ? App.bestQuiz('exam') : null;
@@ -346,7 +351,7 @@
     }
     const over = ex.areas ? ex.areas.length + ' exam areas' : (ex.mods || App.modules()).length + ' modules';
     const NAMES = { mc: 'single-answer', multi: 'multiple-answer', open: 'open-ended' };
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Practice exams', href: 'exam' }, { label: ex.title }], title: ex.title,
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Practice exams', href: 'exam' }, { label: ex.title }], title: ex.title,
       lead: ex.n + ' questions balanced across ' + over + ', ' + ex.min + ' minutes, no feedback until you finish.' });
     if (!go) {
       const hist = App.state().quiz.attempts.filter((a) => a.scope === examScope(ex.key) || (ex.key === 'm1-4' && a.scope === 'exam')).slice(-5).reverse();
@@ -367,12 +372,12 @@
     if (arg === 'all') { filter = null; label = 'All topics'; }
     else if (/^m\d+$/.test(arg)) { const m = App.modules().find((x) => 'm' + x.num === arg); if (!m) { page.appendChild(h('div', { class: 'empty' }, 'Unknown deck')); return; } filter = (c) => m.topics.some((t) => t.id === c.t); label = 'Module ' + m.num + ': ' + m.title; }
     else { const t = App.topic(arg); if (!t) { page.appendChild(h('div', { class: 'empty' }, 'Unknown deck')); return; } filter = (c) => c.t === arg; label = 'Topic ' + t.id + ': ' + t.title; }
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Flashcards', href: 'cards' }, { label: label }], title: 'Flashcards', lead: label });
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Flashcards', href: 'cards' }, { label: label }], title: 'Flashcards', lead: label });
     cardSession(page, filter, false);
   });
 
   function cardsHome(page) {
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Flashcards' }], title: 'Flashcards',
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Flashcards' }], title: 'Flashcards',
       lead: SRWE.cards.length + ' cards scheduled with spaced repetition: cards you know come back less often, cards you miss come back soon. A few minutes a day is enough.' });
     const row = (href, title, filter) => {
       const due = App.dueCards(filter).length, fresh = App.newCount(filter);
@@ -452,7 +457,7 @@
 
   /* ================= command drills ================= */
   App.route('drills', function (page) {
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Command drills' }], title: 'Command drills',
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Command drills' }], title: 'Command drills',
       lead: 'Short guided sequences, like the Syntax Checker activities in the course. Type each command at the prompt shown; abbreviations such as "conf t" and "sh ip int br" are accepted. Then do it for real in a Packet Tracer lab.' });
     for (const m of App.modules()) {
       const ds = SRWE.drills.filter((d) => m.topics.some((t) => t.id === d.t));
@@ -465,7 +470,13 @@
   App.route('drill', function (page, id) {
     const d = SRWE.drills.find((x) => x.id === id);
     if (!d) { page.appendChild(h('div', { class: 'empty' }, 'Unknown drill')); return; }
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Command drills', href: 'drills' }, { label: d.title }], eyebrow: 'Drill · topic ' + d.t, title: d.title, lead: d.intro });
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Command drills', href: 'drills' }, { label: d.title }], eyebrow: 'Drill · topic ' + d.t, title: d.title });
+    const box = h('div');
+    page.appendChild(box);
+    Practice.runDrill(box, d, { more: true });
+  });
+
+  Practice.runDrill = function (container, d, opts) {
     let step = 0;
     const stepEls = [];
     const list = h('ol', { class: 'tasks', style: { listStyle: 'none', padding: 0, margin: 0 } }, ...d.steps.map((s, i) => {
@@ -475,7 +486,7 @@
     }));
     const showBtn = h('button', { class: 'btn small', type: 'button' }, App.icon('eye', 14), 'Show the command');
     const restart = h('button', { class: 'btn small ghost', type: 'button' }, App.icon('reset', 14), 'Restart');
-    const doneBox = h('div', { class: 'done-banner', hidden: true }, App.led('on big'), h('div', null, h('strong', null, 'Drill complete. '), 'Every step was accepted.'), h('span', { class: 'spacer' }), h('a', { class: 'btn small', href: '#drills' }, 'More drills'));
+    const doneBox = h('div', { class: 'done-banner', hidden: true }, App.led('on big'), h('div', null, h('strong', null, 'Drill complete. '), 'Every step was accepted.'), h('span', { class: 'spacer' }), opts.more ? h('a', { class: 'btn small', href: '#drills' }, 'More drills') : null);
 
     /* a small terminal: prompt + input, history of accepted lines */
     const log = h('div', { class: 'term-out', role: 'log', 'aria-label': 'Drill session', 'aria-live': 'polite' });
@@ -525,14 +536,16 @@
       App.renderRail();
       doneBox.hidden = false;
       showBtn.disabled = true;
+      if (opts.onDone) opts.onDone();
     }
     showBtn.addEventListener('click', () => { if (step < d.steps.length) { note('info', 'Command for step ' + (step + 1) + ': ' + d.steps[step].answer); input.focus(); } });
-    restart.addEventListener('click', () => App.render());
+    restart.addEventListener('click', () => { container.innerHTML = ''; Practice.runDrill(container, d, opts); });
     line('dim', 'Syntax practice for a ' + ({ '2960': 'Catalyst 2960 switch', '4321': 'ISR 4321 router', '3650': 'Catalyst 3650 Layer 3 switch' }[d.dev] || 'Cisco device') + '. Type the command for each step.');
     paint();
-    page.appendChild(h('div', { class: 'ptlab' },
+    container.appendChild(h('p', { class: 'muted' }, d.intro));
+    container.appendChild(h('div', { class: 'ptlab' },
       h('div', { class: 'ptlab-main' }, h('div', { class: 'card' }, h('h3', null, 'Steps'), list), doneBox),
       h('div', { class: 'ptlab-side stack' }, term, h('div', { class: 'btn-row' }, showBtn, restart, h('span', { class: 'small muted' }, 'Up and Down recall what you typed.')))));
     input.focus();
-  });
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

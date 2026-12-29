@@ -170,7 +170,7 @@
   App.route('labs', function (page) {
     const done = SRWE.labs.filter((l) => App.labDone(l.id)).length;
     App.pageHead(page, {
-      crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Packet Tracer labs' }],
+      crumbs: [{ label: 'All material', href: 'all' }, { label: 'Packet Tracer labs' }],
       title: 'Packet Tracer labs',
       lead: 'Build each network in your own Cisco Packet Tracer, configure it, then paste the output of show commands, ping and ipconfig here. Every task is checked from that output.',
       right: h('div', { class: 'stat', style: { minWidth: '160px' } }, h('div', { class: 'n' }, done + '/' + SRWE.labs.length), h('div', { class: 'l' }, 'labs complete')),
@@ -222,8 +222,9 @@
       doneBtns.push(b);
       return b;
     };
+    const area = SRWE.course.exam.areas.find((a) => a.lab === lab.id);
     App.pageHead(page, {
-      crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Packet Tracer labs', href: 'labs' }, { label: lab.title }],
+      crumbs: (area ? [{ label: 'Home', href: 'home' }, { label: area.short, href: 'a-' + area.id }] : [{ label: 'All material', href: 'all' }, { label: 'Packet Tracer labs', href: 'labs' }]).concat({ label: lab.title }),
       eyebrow: 'Packet Tracer lab · module ' + lab.module + ' · ' + lab.level + ' · ~' + lab.minutes + ' min',
       title: lab.title, lead: lab.goal, right: doneButton('btn'),
     });

@@ -1,4 +1,4 @@
-/* SRWE Study Lab — navigation, dashboard, modules, topics (Read / Understand / Practice / Apply). */
+/* SRWE Study Lab — navigation, all material, modules, topics (Read / Understand / Practice / Apply). */
 (function (root) {
   'use strict';
   const SRWE = root.SRWE;
@@ -10,37 +10,19 @@
   App.renderRail = function () {
     const rail = document.getElementById('rail');
     const cur = App.current();
-    const activeTopic = /^t-/.test(cur) ? cur.split('-')[1] : null;
-    const topicMod = activeTopic && App.moduleOf(activeTopic); // null for a link to a topic that is not in the app
-    const activeMod = /^m\d+$/.test(cur) ? Number(cur.slice(1)) : topicMod ? topicMod.num : null;
-    const link = (href, icon, label, extra) => h('a', { class: 'nav-link' + (cur === href || (extra && extra.active) ? ' active' : ''), href: '#' + href, 'aria-current': cur === href ? 'page' : null },
+    const mock = 'exam-' + SRWE.course.exams[0].key;
+    const own = ['home', mock, 'quiz-mistakes', 'sheet'];
+    const active = own.find((x) => cur === x) || (/^a-/.test(cur) ? 'home' : cur.startsWith(mock) ? mock : 'all');
+    const link = (href, icon, label, extra) => h('a', { class: 'nav-link' + (active === href ? ' active' : ''), href: '#' + href, 'aria-current': cur === href ? 'page' : null },
       App.icon(icon), h('span', null, label), extra && extra.count !== undefined ? h('span', { class: 'count' + (extra.hot ? ' hot' : '') }, extra.count) : null);
-    const due = App.dueCards().length - App.newCount();
+    const missed = App.mistakes().length;
     rail.innerHTML = '';
     rail.appendChild(h('a', { class: 'brand', href: '#home' },
       h('span', { class: 'brand-mark', html: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="6" width="18" height="10" rx="2" fill="none" stroke="#9eb0c4" stroke-width="1.6"/><circle cx="6.5" cy="11" r="1.7" fill="#3fb950"/><circle cx="11" cy="11" r="1.7" fill="#3fb950"/><circle cx="15.5" cy="11" r="1.7" fill="#f5a524"/></svg>' }),
-      h('span', null, h('div', { class: 'brand-name' }, 'SRWE Study Lab'), h('div', { class: 'brand-sub' }, SRWE.course.code + ' · ' + App.modules().length + ' modules'))));
-    const learn = h('nav', { class: 'nav-group', 'aria-label': 'Learn' }, h('div', { class: 'nav-label' }, 'Learn'), link('home', 'home', 'Dashboard'), link('prep', 'flag', 'Exam prep'));
-    const BLOCKS = { 1: 'Modules 1–4', 5: 'Modules 5–6', 7: 'Modules 7–9', 10: 'Modules 10–13', 14: 'Routing and network security' };
-    for (const m of App.modules()) {
-      if (BLOCKS[m.num]) learn.appendChild(h('div', { class: 'nav-block' }, BLOCKS[m.num]));
-      const open = activeMod === m.num;
-      const box = h('div', { class: 'nav-mod' }, link('m' + m.num, 'layers', m.num + '. ' + m.title, { active: open && !activeTopic }));
-      if (open) {
-        box.appendChild(h('div', { class: 'nav-topics' }, ...m.topics.map((t) => h('a', { class: 'nav-topic' + (activeTopic === t.id ? ' active' : ''), href: '#t-' + t.id + '-read', title: t.title },
-          h('span', { class: 'num' }, t.id), h('span', { class: 'ttl' }, t.title), App.ledRow(t)))));
-      }
-      learn.appendChild(box);
-    }
-    rail.appendChild(learn);
-    rail.appendChild(h('nav', { class: 'nav-group', 'aria-label': 'Practice' }, h('div', { class: 'nav-label' }, 'Practice'),
-      link('cards', 'cards', 'Flashcards', { count: due > 0 ? due : App.newCount(), hot: due > 0 }),
-      link('quiz', 'list', 'Quizzes'), link('exam', 'clock', 'Practice exams'), link('drills', 'keyboard', 'Command drills')));
-    rail.appendChild(h('nav', { class: 'nav-group', 'aria-label': 'Apply' }, h('div', { class: 'nav-label' }, 'Apply'),
-      link('labs', 'flask', 'Packet Tracer labs', { count: SRWE.labs.filter((l) => App.labDone(l.id)).length + '/' + SRWE.labs.length }),
-      (SRWE.teacherLabs || []).length ? link('tlabs', 'school', 'Instructor\'s labs', { count: SRWE.teacherLabs.filter((tl) => App.teacherDone(tl.id)).length + '/' + SRWE.teacherLabs.length }) : null));
-    rail.appendChild(h('nav', { class: 'nav-group', 'aria-label': 'Reference' }, h('div', { class: 'nav-label' }, 'Reference'),
-      link('reference', 'ref', 'Command reference'), link('glossary', 'search', 'Glossary'), link('settings', 'gear', 'Settings & progress')));
+      h('span', null, h('div', { class: 'brand-name' }, 'SRWE Study Lab'), h('div', { class: 'brand-sub' }, SRWE.course.code))));
+    rail.appendChild(h('nav', { class: 'nav-group', 'aria-label': 'Pages' },
+      link('home', 'home', 'Home'), link(mock, 'clock', 'Mock final'), link('quiz-mistakes', 'reset', 'My mistakes', missed ? { count: missed, hot: true } : null),
+      link('sheet', 'terminal', 'Command sheet'), link('all', 'layers', 'All material')));
     const theme = App.state().settings.theme;
     rail.appendChild(h('div', { class: 'rail-foot' },
       h('button', { class: 'btn small ghost', type: 'button', onclick: App.cycleTheme, 'aria-label': 'Change theme' }, App.icon(theme === 'light' ? 'sun' : 'moon', 16), 'Theme: ' + theme)));
@@ -76,64 +58,17 @@
   function bar(p, cls) { return h('div', { class: 'bar ' + (cls || ''), role: 'progressbar', 'aria-valuenow': Math.round(p * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span', { style: { width: pctText(p) } })); }
   App.bar = bar;
 
-  /* ---------------- dashboard ---------------- */
-  App.route('home', function (page) {
-    const next = App.nextStep();
-    const due = App.dueCards().length;
-    const weak = App.weakTopics();
-    const mistakes = App.mistakes();
-    const teacher = SRWE.teacherLabs || [];
-    App.pageHead(page, {
-      eyebrow: 'CCNA · Switching, Routing and Wireless Essentials v7',
-      title: 'Your study plan',
-      lead: 'Work through each topic in four stages: read the lesson, understand the ideas, practise until it sticks, then apply it in a lab. The four lights next to every topic show your progress.',
-    });
-    const stageName = { read: 'Read', understand: 'Understand', practice: 'Practice', apply: 'Apply' };
-    const nextCard = next
-      ? h('div', { class: 'next-card' }, h('div', { class: 'eyebrow' }, 'Next step'),
-        h('div', { class: 'what' }, stageName[next.stage] + ': ' + next.topic.id + ' ' + next.topic.title),
-        h('p', { class: 'muted', style: { margin: 0 } }, {
-          read: 'Read the lesson. It covers every slide of this topic, with corrections where the official deck has mistakes.',
-          understand: 'Explore the interactive visuals, avoid the common traps, and pass the quick check.',
-          practice: 'Score 80% or more on the topic quiz. Typed IOS commands accept the same abbreviations as a real switch.',
-          apply: 'Build the lab in your Packet Tracer, then paste your show output here. Every task is checked from it.',
-        }[next.stage]),
-        h('div', { class: 'btn-row' }, h('a', { class: 'btn primary', href: '#t-' + next.topic.id + '-' + next.stage }, App.icon('play', 16), 'Continue'),
-          h('a', { class: 'btn', href: '#m' + next.topic.module.num }, 'Module ' + next.topic.module.num + ' overview')))
-      : h('div', { class: 'next-card' }, h('div', { class: 'eyebrow' }, 'All stages complete'), h('div', { class: 'what' }, 'Every topic is green. Keep it that way.'),
-        h('div', { class: 'btn-row' }, h('a', { class: 'btn primary', href: '#exam-final' }, 'Take the final exam'), h('a', { class: 'btn', href: '#labs' }, 'Redo a lab')));
-    const stats = h('div', { class: 'stack' },
-      h('div', { class: 'stat-row' },
-        h('div', { class: 'stat' }, h('div', { class: 'n' }, pctText(App.overallPct())), h('div', { class: 'l' }, 'overall progress')),
-        h('a', { class: 'stat', href: '#cards', style: { textDecoration: 'none', color: 'inherit' } }, h('div', { class: 'n' }, String(due)), h('div', { class: 'l' }, 'flashcards to study')),
-        h('div', { class: 'stat' }, h('div', { class: 'n' }, String(App.streak())), h('div', { class: 'l' }, 'day streak'))),
-      h('div', { class: 'card' }, h('div', { class: 'row' }, h('strong', null, 'Packet Tracer labs completed'), h('span', { class: 'spacer' }), h('span', { class: 'kv muted' }, SRWE.labs.filter((l) => App.labDone(l.id)).length + ' of ' + SRWE.labs.length)),
-        h('div', { style: { marginTop: '10px' } }, bar(SRWE.labs.filter((l) => App.labDone(l.id)).length / SRWE.labs.length)),
-        teacher.length ? h('div', { class: 'row', style: { marginTop: '14px' } }, h('a', { href: '#tlabs' }, h('strong', null, 'Instructor\'s activities done')), h('span', { class: 'spacer' }),
-          h('span', { class: 'kv muted' }, teacher.filter((tl) => App.teacherDone(tl.id)).length + ' of ' + teacher.length)) : null,
-        teacher.length ? h('div', { style: { marginTop: '10px' } }, bar(teacher.filter((tl) => App.teacherDone(tl.id)).length / teacher.length)) : null));
-    const left = App.examCountdown();
-    if (left) page.appendChild(h('a', { class: 'exam-strip', href: '#prep' }, App.icon('flag'), h('span', { class: 'grow' }, h('strong', null, SRWE.course.code + ' final: ' + (left === 'in progress' ? left : 'in ' + left)), h('span', { class: 'muted' }, SRWE.course.exam.when)), h('span', { class: 'go' }, 'Open exam prep', App.icon('arrowR', 16))));
-    page.appendChild(h('div', { class: 'hero' }, nextCard, stats));
-
-    page.appendChild(h('div', { class: 'section-title' }, h('h2', null, 'Modules'), h('span', { class: 'spacer' }),
-      h('div', { class: 'legend' }, h('span', null, App.led('on'), 'done'), h('span', null, App.led('half'), 'in progress'), h('span', null, App.led(''), 'not started'),
-        h('span', { class: 'muted' }, 'Lights: Read · Understand · Practice · Apply'))));
+  /* ---------------- all material: everything beyond the exam path ---------------- */
+  App.route('all', function (page) {
+    App.pageHead(page, { title: 'All material', lead: 'Full lessons and extra practice. You do not need this to prepare: the areas on the home page are enough to start with.' });
+    const tools = [['labs', 'flask', 'Packet Tracer labs'], ['tlabs', 'school', 'Instructor\'s labs'], ['drills', 'keyboard', 'Command drills'], ['quiz', 'list', 'Quizzes'], ['cards', 'cards', 'Flashcards'],
+      ['exam', 'clock', 'Practice exams'], ['reference', 'ref', 'Command reference'], ['glossary', 'search', 'Glossary'], ['settings', 'gear', 'Settings and progress']];
+    page.appendChild(h('nav', { class: 'btn-row', 'aria-label': 'Practice and reference' }, ...tools.map(([href, icon, label]) => h('a', { class: 'btn', href: '#' + href }, App.icon(icon, 16), label))));
+    page.appendChild(h('div', { class: 'section-title' }, h('h2', null, 'Full lessons'), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, 'Lights: Read · Understand · Practice · Apply')));
     page.appendChild(h('div', { class: 'panel-ports' }, ...App.modules().map((m) => h('a', { class: 'modcard', href: '#m' + m.num },
       h('div', { class: 'modnum' }, 'Module ' + m.num), h('div', { class: 'modttl' }, m.title),
       h('div', { class: 'portgrid' }, ...m.topics.map((t) => h('div', { class: 'port' }, h('span', { class: 'pnum' }, t.id), h('span', { class: 'pttl' }, t.title), App.ledRow(t)))),
       h('div', { class: 'row' }, bar(App.modulePct(m)), h('span', { class: 'small muted kv', style: { flex: 'none' } }, pctText(App.modulePct(m))))))));
-
-    if (weak.length || mistakes.length) {
-      page.appendChild(h('div', { class: 'section-title' }, h('h2', null, 'Needs attention')));
-      page.appendChild(h('div', { class: 'grid two' },
-        weak.length ? h('div', { class: 'card' }, h('h3', null, 'Weakest topics'), h('div', { class: 'list' }, ...weak.map((w) => h('a', { class: 'list-item', href: '#t-' + w.t.id + '-read' },
-          h('div', { class: 'grow' }, h('div', { class: 'ttl' }, w.t.id + ' ' + w.t.title), h('div', { class: 'small muted' }, Math.round(w.acc * 100) + '% correct over ' + w.n + ' answers')),
-          h('span', { class: 'pill warn' }, 'review'))))) : null,
-        mistakes.length ? h('div', { class: 'card' }, h('h3', null, 'Questions you missed'), h('p', { class: 'muted' }, mistakes.length + ' question' + (mistakes.length > 1 ? 's' : '') + ' you answered wrong last time.'),
-          h('a', { class: 'btn primary', href: '#quiz-mistakes' }, 'Retry them')) : null));
-    }
-    if (!App.storageOk()) page.appendChild(h('p', { class: 'note', style: { marginTop: '18px' } }, 'Your browser is blocking local storage, so progress will not be saved after you close this page.'));
   });
 
   /* ---------------- module page ---------------- */
@@ -142,7 +77,7 @@
     App.route('m' + n, function (page) {
       const m = App.modules().find((x) => x.num === n);
       App.pageHead(page, {
-        crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Module ' + n }],
+        crumbs: [{ label: 'All material', href: 'all' }, { label: 'Module ' + n }],
         eyebrow: 'Module ' + n + ' · ' + (m.deck || m.source), title: m.title, lead: 'Objective: ' + m.objective,
         right: h('div', { class: 'btn-row' }, h('a', { class: 'btn', href: '#quiz-m' + n }, App.icon('list', 16), 'Module quiz'), h('a', { class: 'btn', href: '#cards-m' + n }, App.icon('cards', 16), 'Module flashcards')),
       });
@@ -176,7 +111,7 @@
     const m = t.module;
     const s = App.stages(t);
     App.pageHead(page, {
-      crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Module ' + m.num + ': ' + m.title, href: 'm' + m.num }, { label: 'Topic ' + t.id }],
+      crumbs: [{ label: 'All material', href: 'all' }, { label: 'Module ' + m.num + ': ' + m.title, href: 'm' + m.num }, { label: 'Topic ' + t.id }],
       eyebrow: 'Topic ' + t.id + ' · ' + App.sourceOf(t),
       title: t.title, lead: t.objective,
     });
@@ -313,7 +248,7 @@
 
   /* ---------------- reference & glossary ---------------- */
   App.route('reference', function (page) {
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Command reference' }], title: 'Command reference', lead: 'Every IOS command used in the course, with the mode you type it in.' });
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Command reference' }], title: 'Command reference', lead: 'Every IOS command used in the course, with the mode you type it in.' });
     const q = h('input', { class: 'input ref-search', type: 'search', id: 'ref-q', placeholder: 'Filter commands, e.g. trunk, ssh, standby, dhcp', 'aria-label': 'Filter commands' });
     page.appendChild(h('div', { class: 'row', style: { marginBottom: '14px' } }, q));
     const box = h('div');
@@ -334,7 +269,7 @@
     draw();
   });
   App.route('glossary', function (page) {
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Glossary' }], title: 'Glossary', lead: 'Terms from all ' + App.modules().length + ' modules, with the topic where each is taught.' });
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Glossary' }], title: 'Glossary', lead: 'Terms from all ' + App.modules().length + ' modules, with the topic where each is taught.' });
     const q = h('input', { class: 'input ref-search', type: 'search', id: 'gl-q', placeholder: 'Filter terms', 'aria-label': 'Filter terms' });
     page.appendChild(h('div', { class: 'row', style: { marginBottom: '14px' } }, q));
     const box = h('div', { class: 'list' });
@@ -353,7 +288,7 @@
 
   /* ---------------- settings ---------------- */
   App.route('settings', function (page) {
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Settings & progress' }], title: 'Settings and progress' });
+    App.pageHead(page, { crumbs: [{ label: 'All material', href: 'all' }, { label: 'Settings & progress' }], title: 'Settings and progress' });
     const st = App.state();
     const themes = h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, ...['system', 'dark', 'light'].map((t) =>
       h('button', { type: 'button', class: st.settings.theme === t ? 'on' : '', onclick: () => { st.settings.theme = t; App.applyTheme(); App.save(); App.render(); } }, t)));

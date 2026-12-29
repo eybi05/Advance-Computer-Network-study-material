@@ -44,7 +44,7 @@
     const labs = all();
     const done = labs.filter((tl) => App.teacherDone(tl.id)).length;
     App.pageHead(page, {
-      crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Instructor\'s labs' }],
+      crumbs: [{ label: 'All material', href: 'all' }, { label: 'Instructor\'s labs' }],
       title: 'Instructor\'s labs',
       lead: 'The Packet Tracer activities your instructor shared. Open each one in Packet Tracer and follow its instructions; Check Results in the activity scores your work. Here you read the instructions beside the topology, keep your answers to its questions, and mark the activity done.',
       right: h('div', { class: 'stat', style: { minWidth: '160px' } }, h('div', { class: 'n' }, done + '/' + labs.length), h('div', { class: 'l' }, 'activities done')),
@@ -90,7 +90,7 @@
       return b;
     };
     App.pageHead(page, {
-      crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Instructor\'s labs', href: 'tlabs' }, { label: tl.id + ' ' + tl.title }],
+      crumbs: [{ label: 'All material', href: 'all' }, { label: 'Instructor\'s labs', href: 'tlabs' }, { label: tl.id + ' ' + tl.title }],
       eyebrow: 'Instructor\'s Packet Tracer activity · module ' + tl.module + ' · ' + tl.id,
       title: tl.title, lead: summary(tl) || null, right: doneButton('btn'),
     });
