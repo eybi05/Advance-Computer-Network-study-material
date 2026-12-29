@@ -277,6 +277,45 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     await shot('ui-drill');
   });
 
+  /* real key presses, so the browser's own Tab and typing behaviour is part of the test */
+  const press = async (key, text, modifiers) => {
+    const k = { key, code: key === 'Tab' ? 'Tab' : '', windowsVirtualKeyCode: key === 'Tab' ? 9 : 0, modifiers: modifiers || 0 };
+    await cmd('Input.dispatchKeyEvent', Object.assign({ type: text ? 'keyDown' : 'rawKeyDown', text }, k));
+    await cmd('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, k));
+  };
+  const keys = async (s) => { for (const c of s) await press(c, c); };
+  const box = (sel) => evaluate(`document.querySelector('${sel}').value`);
+
+  await check('drill: Tab completes, ? lists options, an unknown word gets the ^ marker', async () => {
+    await go('drills'); // the check before this one leaves the same drill open
+    await go('drill-d-vlan');
+    await evaluate("document.getElementById('drill-in').focus(); true");
+    await keys('conf'); await press('Tab');
+    assert(await box('#drill-in') === 'configure ', 'Tab gave ' + await box('#drill-in'));
+    await keys('?');
+    assert(await box('#drill-in') === 'configure ', '? changed the line: ' + await box('#drill-in'));
+    assert(/configure \?\s+terminal/.test(await termText()), 'no help:\n' + await termText());
+    assert(await evaluate("document.activeElement.id") === 'drill-in', 'focus left the prompt');
+    await typeIn('configure zzz');
+    assert(/\n {13,}\^/.test(await evaluate("[...document.querySelectorAll('.term-out > div')].map(e => e.textContent).join('\\n')")) && (await termText()).includes('% Invalid input detected'), 'no marker');
+    await shot('ui-drill-help');
+    await evaluate("document.getElementById('drill-in').value = ''; true");
+    await press('Tab');
+    assert(await evaluate("document.activeElement.id") !== 'drill-in', 'Tab on an empty line must move on');
+  });
+
+  await check('quiz: Tab and ? work in a typed question but not in an exam', async () => {
+    for (const exam of [false, true]) {
+      await go('all');
+      await evaluate(`(function(){ const p = document.getElementById('page'); p.innerHTML = '';
+        SRWE.Practice.runQuiz(p, [{ id: 'x', t: '1.1', type: 'cli', q: 'Test', prompt: 'S1#', answer: 'configure terminal', ex: '' }], { exam: ${exam} }); return true; })()`);
+      await keys('conf'); await keys('?'); await press('Tab');
+      const v = await box('#cli-x'), help = await evaluate("document.querySelector('.cli-help') ? document.querySelector('.cli-help').textContent : ''");
+      if (exam) assert(v === 'conf?' && !help, 'exam gave help: ' + v + ' / ' + help);
+      else assert(v === 'configure ' && help.includes('configure'), 'quiz: ' + v + ' / ' + help);
+    }
+  });
+
   await check('quiz: answering every question shows a result and records the attempt', async () => {
     await go('quiz-2.2');
     for (let i = 0; i < 20; i++) {

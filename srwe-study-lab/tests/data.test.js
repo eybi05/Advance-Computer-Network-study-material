@@ -121,6 +121,50 @@ test('every drill step has a prompt and accepts its model answer', () => {
   }
 });
 
+/* every typed command in the course, with the prompt it is typed at */
+const typed = SRWE.drills.flatMap((d) => d.steps).concat(SRWE.quiz.filter((q) => q.type === 'cli')).flatMap((x) => [x.answer].concat(x.accept || []).map((a) => [x.prompt, a]));
+
+test('Tab completes a word only when one command fits', () => {
+  const tab = (prompt, text, want) => { const got = SRWE.Cmd.complete(prompt, text); assert(got === want, prompt + ' "' + text + '" -> ' + JSON.stringify(got)); };
+  tab('S1#', 'conf', 'configure ');
+  tab('S1#', 'conf t', 'conf terminal ');
+  tab('S1#', 'sh ip int br', 'sh ip int brief ');
+  tab('S1#', 'show running-config | inc', 'show running-config | include ');
+  tab('S1(config)#', 'int', 'interface ');
+  tab('S1(config)#', 'interface gig', 'interface gigabitethernet ');
+  tab('S1(config)#', 'hostname S', null);
+  tab('S1(config)#', 'i', null); // interface, ip, ipv6
+  tab('S1(config-if)#', 'no shut', 'no shutdown ');
+  tab('S1(config-if-range)#', 'switchport mode acc', 'switchport mode access ');
+  tab('S1(config-if)#', 'hostn', 'hostname '); // global commands also work in a submode
+  tab('S1#', 'zzz', null);
+  tab('S1#', '', null);
+});
+
+test('? lists what fits in the current mode and never shows a value from an answer', () => {
+  const words = (p, t) => SRWE.Cmd.help(p, t).words;
+  const has = (p, t, yes, no) => { const w = words(p, t); for (const x of yes) assert(w.includes(x), p + ' ' + t + '? misses ' + x + ': ' + w); for (const x of no || []) assert(!w.includes(x), p + ' ' + t + '? shows ' + x); };
+  has('S1>', '', ['enable'], ['configure', 'hostname']);
+  has('S1#', '', ['configure', 'show', 'copy'], ['hostname', 'switchport']);
+  has('S1#', 'show ', ['ip', 'vlan', 'interfaces'], ['configure']);
+  has('S1(config-if)#', '', ['switchport', 'ip', 'no', 'exit', 'end'], ['router', 'show']);
+  has('S1(config)#', 'interface ', ['GigabitEthernet', 'Vlan', 'range']);
+  has('S1(config)#', 'interface vlan ', ['<number>'], ['99']);
+  has('S1(config-if)#', 'ip address ', ['A.B.C.D', 'dhcp']);
+  has('S1(config)#', 'ip access-list extended ', ['WORD'], ['WEB']);
+  assert(SRWE.Cmd.help('S1#', 'show vlan brief ').words.includes('<cr>'), 'no <cr> after a complete command');
+  assert(!words('S1(config-if)#', 'switchport access vlan ').includes('<cr>') && words('S1(config-if)#', 'no switchport access vlan ').includes('<cr>'), '<cr> must depend on "no"');
+  assert(SRWE.Cmd.help('S1#', 'show zzz ').bad === 5, 'position of the unknown word');
+  assert(SRWE.Cmd.help('S1(config)#', 'interface  range fa0/1 - 2  zzz ').bad === 28, 'position after a spaced range');
+});
+
+test('Tab and ? know every command typed in the course', () => {
+  for (const [p, a] of typed) {
+    const r = SRWE.Cmd.help(p, a + ' ');
+    assert(r.bad === null && r.words.includes('<cr>'), p + ' ' + a + ' -> ' + JSON.stringify(r));
+  }
+});
+
 test('every widget named in a lesson exists', () => {
   const src = ['js/app/widgets.js', 'js/app/widgets2.js'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
   const have = new Set([...src.matchAll(/\bW\.(\w+) = function/g)].map((m) => m[1]));

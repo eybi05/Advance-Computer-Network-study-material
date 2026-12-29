@@ -81,11 +81,39 @@
   }
 
   const CMD_WHY = { wrong: 'That is not the command this asks for.', value: 'Right command, but a value is wrong.', filter: 'Check the output filter after the |.' };
-  function makeCli(q) {
-    const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', id: 'cli-' + q.id, 'aria-label': 'IOS command' });
+  /* The command line shared by drills and typed questions. With onHelp(typed, text), Tab completes a word
+   * and ? lists the options without being typed; without it (exams) both are ordinary keys. */
+  function commandInput(id, label, prompt, onHelp) {
+    const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', id, 'aria-label': label });
+    if (!onHelp) return input;
+    const before = () => input.value.slice(0, input.selectionStart);
+    input.addEventListener('keydown', (e) => {
+      // an empty line keeps the normal Tab, so the keyboard can always leave the field
+      if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || !input.value.trim()) return;
+      e.preventDefault();
+      const typed = before();
+      const full = SRWE.Cmd.complete(prompt(), typed);
+      if (full === null) return;
+      input.value = full + input.value.slice(typed.length).trimStart();
+      input.setSelectionRange(full.length, full.length);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // beforeinput, not keydown: phone keyboards do not report which key was pressed
+    input.addEventListener('beforeinput', (e) => {
+      if (e.data !== '?') return;
+      e.preventDefault();
+      const r = SRWE.Cmd.help(prompt(), before());
+      onHelp(before(), r.words.length ? r.words.join('   ') : '% No command in this course fits here.');
+    });
+    return input;
+  }
+
+  function makeCli(q, exam) {
+    const helpBox = h('div', { class: 'cli-help', role: 'status' });
+    const input = commandInput('cli-' + q.id, 'IOS command', () => q.prompt, exam ? null : (typed, text) => { helpBox.textContent = q.prompt + typed + '?\n' + text; });
     const api = {
-      el: h('div', null, h('p', { class: 'small muted' }, 'Type the command as you would on the device. Abbreviations are accepted.'),
-        h('div', { class: 'cli-q' }, h('span', { class: 'p' }, q.prompt), input)),
+      el: h('div', null, h('p', { class: 'small muted' }, 'Type the command as you would on the device. Abbreviations are accepted. ' + (exam ? 'Tab and ? are off in exams.' : 'Tab completes a word, ? lists the options.')),
+        h('div', { class: 'cli-q' }, h('span', { class: 'p' }, q.prompt), input), helpBox),
       input,
       ready: () => input.value.trim().length > 0,
       grade() {
@@ -123,11 +151,11 @@
       h('fieldset', null, h('legend', null, 'Tick every point your answer contains'), ...r.q.points.map((p, i) => h('label', null, boxes[i], h('span', null, p)))), verdict);
   }
 
-  function makeQuestion(q) {
+  function makeQuestion(q, exam) {
     if (q.type === 'open') return makeOpen(q);
     if (q.type === 'order') return makeOrder(q);
     if (q.type === 'match') return makeMatch(q);
-    if (q.type === 'cli') return makeCli(q);
+    if (q.type === 'cli') return makeCli(q, exam);
     return makeChoice(q);
   }
 
@@ -166,7 +194,7 @@
       wrap.innerHTML = '';
       checked = false;
       const q = questions[i];
-      cur = makeQuestion(q);
+      cur = makeQuestion(q, exam);
       const t = App.topic(q.t);
       const head = h('div', { class: 'qhead' }, h('strong', { class: 'kv' }, (opts.title ? opts.title + ' · ' : '') + 'Question ' + (i + 1) + ' of ' + questions.length),
         App.bar(i / questions.length, 'accent'), deadline ? h('span', { class: 'pill kv', id: 'qtimer' }, '') : null);
@@ -491,7 +519,7 @@
     /* a small terminal: prompt + input, history of accepted lines */
     const log = h('div', { class: 'term-out', role: 'log', 'aria-label': 'Drill session', 'aria-live': 'polite' });
     const promptEl = h('span', { class: 'p' });
-    const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', id: 'drill-in', 'aria-label': 'Command' });
+    const input = commandInput('drill-in', 'Command', () => promptEl.textContent, (typed, text) => { echo(promptEl.textContent, typed + '?'); line('', text); });
     const term = h('div', { class: 'term drill-term' }, log, h('div', { class: 'term-in', style: { padding: '0 12px 10px' } }, promptEl, input));
     term.addEventListener('click', () => input.focus());
     const hist = [];
@@ -521,7 +549,12 @@
         note('ok', step >= d.steps.length ? 'Correct. That was the last step.' : 'Correct. Next: ' + d.steps[step].task);
         if (step >= d.steps.length) finish();
       } else {
-        note('bad', { wrong: 'That is not the command this step asks for. Try again.', value: 'Right command, wrong value. Try again.', filter: 'Check the output filter after the |. Try again.' }[r.reason]);
+        const bad = r.reason === 'wrong' ? SRWE.Cmd.help(s.prompt, cmd + ' ').bad : null;
+        if (bad !== null) {
+          line('err', ' '.repeat(s.prompt.length + bad) + '^');
+          line('err', "% Invalid input detected at '^' marker.");
+          note('bad', 'That is not the command this step asks for, and no command in this course has that word there. Type ? to see the options.');
+        } else note('bad', { wrong: 'That is not the command this step asks for. Try again.', value: 'Right command, wrong value. Try again.', filter: 'Check the output filter after the |. Try again.' }[r.reason]);
       }
     }
     input.addEventListener('keydown', (e) => {
@@ -545,7 +578,7 @@
     container.appendChild(h('p', { class: 'muted' }, d.intro));
     container.appendChild(h('div', { class: 'ptlab' },
       h('div', { class: 'ptlab-main' }, h('div', { class: 'card' }, h('h3', null, 'Steps'), list), doneBox),
-      h('div', { class: 'ptlab-side stack' }, term, h('div', { class: 'btn-row' }, showBtn, restart, h('span', { class: 'small muted' }, 'Up and Down recall what you typed.')))));
+      h('div', { class: 'ptlab-side stack' }, term, h('div', { class: 'btn-row' }, showBtn, restart, h('span', { class: 'small muted' }, 'Tab completes a word, ? lists the options, Up and Down recall what you typed.')))));
     input.focus();
   };
 })(typeof window !== 'undefined' ? window : globalThis);

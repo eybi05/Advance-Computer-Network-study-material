@@ -1,4 +1,4 @@
-/* SRWE Study Lab — typed IOS command checker (no simulator).
+/* SRWE Study Lab — typed IOS commands: the answer checker, Tab completion and ? help (no simulator).
  * Compares what the learner typed with a model answer the way IOS reads a line:
  * keywords may be abbreviated ("sh ip int br", "sw mo tr"), interface names may be
  * short or long ("g0/0/1", "gig 0/0/1", "GigabitEthernet0/0/1"), values must match. */
@@ -42,25 +42,25 @@
   }
 
   function tokenize(cmd) {
-    let s = String(cmd || '').replace(/\s+/g, ' ').trim();
-    // ranges: "fa0/1 - 4", "fa0/1 -4", "fa0/1- 4" -> "fa0/1-4"
-    s = s.replace(/(\d)\s*-\s*(\d)/g, '$1-$2');
-    const raw = s ? s.split(' ') : [];
+    // one word each, with ranges joined: "fa0/1 - 4", "fa0/1 -4", "fa0/1- 4" -> "fa0/1-4"
+    const found = [...String(cmd || '').matchAll(/(?:\d\s*-\s*(?=\d)|\S)+/g)];
+    const raw = found.map((m) => m[0].replace(/\s+/g, ''));
     const out = [];
     for (let i = 0; i < raw.length; i++) {
       const tok = raw[i];
+      const at = found[i].index;
       const prev = out.length ? out[out.length - 1].low : '';
       const prevIsIfWord = IF_WORDS.has(prev) || ['int', 'inter', 'interf', 'interfa', 'interfac'].includes(prev);
       const one = oneTokenIf(tok);
-      if (one) { out.push({ raw: tok, low: one, kind: 'if' }); continue; }
+      if (one) { out.push({ raw: tok, low: one, kind: 'if', at }); continue; }
       const t = ifType(tok);
       const next = raw[i + 1];
       if (t && next && IF_NUM.test(next) && (/\//.test(next) || prevIsIfWord)) {
-        out.push({ raw: tok + ' ' + next, low: t + next, kind: 'if' });
+        out.push({ raw: tok + ' ' + next, low: t + next, kind: 'if', at });
         i++;
         continue;
       }
-      out.push({ raw: tok, low: tok.toLowerCase(), kind: 'w' });
+      out.push({ raw: tok, low: tok.toLowerCase(), kind: 'w', at });
     }
     return out;
   }
@@ -170,5 +170,132 @@
     return { ok: best === 'ok', reason: best };
   }
 
-  SRWE.Cmd = { check, tokenize, expandV6, sameValue };
+  /* ---------- Tab and ? ----------
+   * One tree of words per CLI mode, built from every command typed in the course. Values are stored
+   * as the placeholders IOS shows, so help never gives away an answer. */
+  const VALUES = [ // placeholder, a whole value, the start of one
+    ['<number>', /^\d+$/, /^\d*$/],
+    ['A.B.C.D', /^\d+(\.\d+){3}$/, /^[\d.]*$/],
+    ['X:X:X:X::X', /^[0-9a-f:]*:[0-9a-f:]*$/i, /^[0-9a-f:]*$/i],
+    ['X:X:X:X::X/<0-128>', /^[0-9a-f:]*:[0-9a-f:]*\/\d+$/i, /^[0-9a-f:]*(\/\d*)?$/i],
+    ['/nn', /^\/\d+$/, /^(\/\d*)?$/],
+    ['WORD', /./, /^/],
+  ];
+  const IF_NAMES = ['FastEthernet', 'GigabitEthernet', 'TenGigabitEthernet', 'Serial', 'Loopback', 'Vlan', 'Port-channel', 'Tunnel'];
+  const node = (word) => ({ word, kids: new Map(), end: false, endNo: false });
+  const kid = (n, key, word) => { if (!n.kids.has(key)) n.kids.set(key, node(word)); return n.kids.get(key); };
+  const lineNode = () => { const n = node('LINE'); n.end = n.endNo = true; n.kids.set('LINE', n); return n; }; // free text to the end of the line
+  const isText = (toks, i) => toks[i - 1] && (toks[i - 1].low === 'description' || (i === 2 && toks[0].low === 'banner'));
+  const IF_NUMBER = node('<number>'); // "interface vlan" typed, its number still to come
+
+  /* "S1(config-if)#" -> "config-if"; ranges and subinterfaces take the same commands as an interface */
+  function modeOf(prompt) {
+    const m = /\(([^)]+)\)/.exec(prompt);
+    if (!m) return prompt.slice(-1);
+    return ['config-subif', 'config-if-range'].includes(m[1]) ? 'config-if' : m[1];
+  }
+
+  function addCommand(top, cmd) {
+    const [text, filter] = splitFilter(cmd);
+    let toks = tokenize(text);
+    const no = toks[0].low === 'no';
+    if (no) toks = toks.slice(1);
+    let n = top;
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (isText(toks, i)) { n.kids.set('LINE', lineNode()); return; }
+      if (t.kind === 'if') n = kid(n, 'IF', null);
+      // names in capitals (an ACL called WEB) are values too
+      else if (isValueToken(t, i ? toks[i - 1].low : '') || /^[A-Z][A-Z-]+$/.test(t.raw)) { const v = VALUES.find((x) => x[1].test(t.raw))[0]; n = kid(n, v, v); }
+      else n = kid(n, t.low, t.raw);
+    }
+    if (no) n.endNo = true; else n.end = true;
+    if (toks[0].low === 'show' || filter) {
+      const pipe = kid(n, '|', '|');
+      for (const w of ['begin', 'exclude', 'include', 'section']) kid(pipe, w, w).kids.set('LINE', lineNode());
+    }
+  }
+
+  let modes = null; // built on first use: the course data loads after this file
+  function vocabulary() {
+    if (modes) return modes;
+    modes = {};
+    const top = (mode) => {
+      if (!modes[mode]) { modes[mode] = node(null); for (const w of mode.startsWith('config') || mode.endsWith('config') ? ['exit', 'end'] : ['exit']) addCommand(modes[mode], w); }
+      return modes[mode];
+    };
+    const typed = (SRWE.drills || []).flatMap((d) => d.steps).concat((SRWE.quiz || []).filter((q) => q.type === 'cli'));
+    for (const s of typed) for (const a of [s.answer].concat(s.accept || [])) addCommand(top(modeOf(s.prompt)), a);
+    return modes;
+  }
+
+  /* the nodes one finished word can lead to; abbreviations count as they do in the checker */
+  function step(n, t, last) {
+    if (n.kids.has('LINE')) return [n.kids.get('LINE')];
+    if (t.kind === 'if') return n.kids.has('IF') ? [n.kids.get('IF')] : [];
+    const exact = n.kids.get(t.low);
+    if (exact) return [exact];
+    const out = [...n.kids].filter(([key]) => keywordOk(key, t.low)).map(([, k]) => k);
+    for (const v of VALUES) if (n.kids.has(v[0]) && v[1].test(t.raw)) out.push(n.kids.get(v[0]));
+    if (last && n.kids.has('IF') && ifType(t.low)) out.push(IF_NUMBER);
+    return out;
+  }
+
+  /* Follow the finished words of a line, then find what fits the word being typed.
+   * -> { options: [{ word, key }], cr, bad: position of the first unknown word, or null } */
+  function look(top, words, part) {
+    let toks = tokenize(words);
+    const no = !!toks.length && toks[0].low === 'no';
+    if (no) toks = toks.slice(1);
+    let at = [top];
+    for (let i = 0; i < toks.length; i++) {
+      at = at.flatMap((n) => step(n, toks[i], i === toks.length - 1));
+      if (!at.length) return { options: [], cr: false, bad: toks[i].at };
+    }
+    const low = part.toLowerCase();
+    const found = new Map();
+    const add = (word, key) => found.set(word, { word, key });
+    if (at[0] === top && !no && 'no'.startsWith(low) && top.kids.has('end')) add('no', 'no');
+    for (const n of at) {
+      if (n === IF_NUMBER) { if (/^[\d/.]*$/.test(part)) add('<number>', null); continue; }
+      for (const [key, k] of n.kids) {
+        if (no && n === top && (key === 'exit' || key === 'end')) continue;
+        const v = VALUES.find((x) => x[0] === key);
+        if (key === 'IF') { for (const w of IF_NAMES) if (w.toLowerCase().startsWith(low.replace(/\d.*$/, ''))) add(w, /\d/.test(low) ? null : w.toLowerCase()); }
+        else if (key === 'LINE') add('LINE', null);
+        else if (v) { if (v[2].test(part)) add(key, null); }
+        else if (key.startsWith(low)) add(k.word, key);
+      }
+    }
+    return { options: [...found.values()].sort((a, b) => a.word.localeCompare(b.word)), cr: !part && at.some((n) => (no ? n.endNo : n.end)), bad: null };
+  }
+
+  function lookup(prompt, text) {
+    const part = /\S*$/.exec(text)[0];
+    const words = text.slice(0, text.length - part.length);
+    const mode = modeOf(prompt), all = vocabulary();
+    // like IOS, a submode also takes global configuration commands
+    const tops = [all[mode], /config/.test(mode) && mode !== 'config' ? all.config : null].filter(Boolean);
+    const res = tops.map((t) => look(t, words, part));
+    const hit = res.find((r) => r.options.length || r.cr);
+    const bads = res.map((r) => r.bad);
+    return Object.assign({ part, words }, hit || { options: [], cr: false, bad: bads.length && !bads.includes(null) ? Math.max(...bads) : null });
+  }
+
+  /* what ? shows after `text`; bad = position of the first word no course command has there, or null */
+  function help(prompt, text) {
+    const r = lookup(prompt, text);
+    return { words: r.options.map((o) => o.word).concat(r.cr ? ['<cr>'] : []), bad: r.bad };
+  }
+
+  /* the line after Tab, or null when no word or more than one word fits */
+  function complete(prompt, text) {
+    const r = lookup(prompt, text);
+    if (!r.part) return null;
+    const fits = r.options.filter((o) => o.key);
+    const one = fits.find((o) => o.key === r.part.toLowerCase()) || (fits.length === 1 ? fits[0] : null);
+    return one ? r.words + one.key + ' ' : null;
+  }
+
+  SRWE.Cmd = { check, help, complete, tokenize, expandV6, sameValue };
 })(typeof window !== 'undefined' ? window : globalThis);

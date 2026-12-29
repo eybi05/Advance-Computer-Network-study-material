@@ -100,6 +100,8 @@ The labs target Cisco Packet Tracer 8/9 (2960-24TT switches, ISR4321/ISR4331 rou
 
 Drills are short guided sequences like the course's Syntax Checker activities: you type each command at the prompt shown, and show commands print a sample of their output. Typed answers in drills and quizzes accept IOS abbreviations (`conf t`, `sw mo tr`, `int g0/0/1.10`, `sh ip int br | i up`) and short or long interface names; values such as addresses, VLAN IDs and names must be exact.
 
+**Tab** completes a word and **?** lists what can come next, as on a real device (Tab on an empty line moves to the next button). They know the commands used in this course, not all of IOS, and show values as placeholders such as `A.B.C.D`. Both are off in exams. New drills and typed questions are picked up automatically.
+
 ## Slide errata noted in the lessons
 
 * M1 slide 21: `ip default-gateway` is a global configuration command. M1 slide 42: SSH versions 1 and 2 together show as version 1.99.
@@ -132,7 +134,7 @@ The lab tests build Packet Tracer-style output from each lab's own starting and 
 ```
 index.html              app shell (open this)
 css/app.css             design system (dark and light themes)
-js/app/cmd.js           typed IOS command checker (abbreviations, interface names, values)
+js/app/cmd.js           typed IOS commands: answer checker (abbreviations, interface names, values), Tab completion and ? help
 js/pt/check.js          Packet Tracer output parsers, evidence and task grading
 js/data/areas.js        the 12 exam areas: main points, commands, drills, lab and check questions
 js/data/course.js       exam date, practice exams, modules left out
