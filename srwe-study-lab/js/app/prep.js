@@ -42,9 +42,7 @@
         h('div', null, h('div', { class: 'small muted kv' }, Math.round(p * 100) + '% studied'), App.bar(p, p >= 0.8 ? '' : 'accent')),
         h('a', { class: 'btn small', href: '#t-' + next + '-read', 'aria-label': 'Study ' + a.title + ', topic ' + next }, 'Study ' + next));
     })));
-    const named = new Set([].concat(...exam.areas.map((a) => a.topics)));
-    const rest = App.modules().filter((m) => !m.topics.some((t) => named.has(t.id)));
-    page.appendChild(h('p', { class: 'muted' }, 'Not on the exam: ' + exam.excluded + '. Not named in the announcement, so study them last: ' + rest.map((m) => m.title).join(', ') + '.'));
+    page.appendChild(h('p', { class: 'muted' }, 'Not on the exam: ' + exam.excluded + '.'));
 
     page.appendChild(h('div', { class: 'section-title' }, h('h2', null, 'Labs to practise for the lab assessment')));
     page.appendChild(h('div', { class: 'list' }, ...exam.labs.map((id) => App.labListItem(SRWE.labs.find((l) => l.id === id)))));

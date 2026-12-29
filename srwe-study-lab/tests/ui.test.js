@@ -323,6 +323,15 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     assert(!e, e);
   });
 
+  await check('extra modules are gone, and old links to them do not break', async () => {
+    assert(await evaluate("[...document.querySelectorAll('.rail a')].every(a => !/^(7|8|9|15|16)\\. /.test(a.textContent))"), 'extra module in the menu');
+    for (const r of ['m7', 't-9.2-read', 'lab-m15-static-routes', 'tlab-9.3.3', 'drill-d-dhcp', 'exam-m7-9', 'exam-m7-9-go', 'quiz-7.1', 'quiz-m7', 'cards-m7', 'cards-7.1']) {
+      await go(r);
+      const e = await errors();
+      assert(!e && await evaluate("!!document.querySelector('#page h1, #page .empty') && !/went wrong/.test(document.getElementById('page').innerText)"), r + ': ' + (e || 'broken page'));
+    }
+  });
+
   await check('flashcards: reveal and rate with the keyboard', async () => {
     await go('cards-1.1');
     const before = await evaluate("document.querySelector('.fcard .kv').textContent");
@@ -348,9 +357,11 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     assert((await evaluate("[...document.querySelectorAll('.widget')].map(w => w.innerText).join(' ')")).includes('Duplex mismatch'), 'duplex mismatch not shown');
   });
 
-  await check('module 5–16 widgets respond (STP, EtherChannel, HSRP, longest match, floating route)', async () => {
+  await check('module widgets respond (STP, EtherChannel, HSRP, longest match, floating route)', async () => {
     const pick = (id, v) => evaluate('(function(){ const s = document.getElementById(' + JSON.stringify(id) + '); s.value = ' + JSON.stringify(v) + '; s.dispatchEvent(new Event("change")); return true; })()');
     const text = () => evaluate("[...document.querySelectorAll('.widget')].map(w => w.innerText).join(' | ')");
+    /* these two belong to modules left out of the app (course.extras), so render them on their own */
+    const widget = (id) => evaluate("(function(){ const p = document.getElementById('page'); p.innerHTML = '<div class=\"widget\"></div>'; SRWE.Widgets." + id + '(p.firstChild); return true; })()');
     await go('t-5.2-understand');
     assert((await text()).includes('S2 wins'), 'default STP root should be S2');
     await pick('stp-S1', '24576');
@@ -359,13 +370,13 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     await go('t-6.1-understand');
     await pick('ec-a', 'auto'); await pick('ec-b', 'auto');
     assert((await text()).includes('No channel'), 'auto/auto must not form a channel');
-    await go('t-9.2-understand');
+    await widget('hsrpelect');
     await evaluate("[...document.querySelectorAll('.widget button')].find(b => /Fail R1/.test(b.textContent)).click(); true");
     assert(/R2\s*Active/.test(await text()), 'R2 should be active after R1 fails');
     await go('t-14.1-understand');
     await evaluate("(function(){ const i = document.getElementById('lm-dst'); i.value = '8.8.8.8'; i.dispatchEvent(new Event('input')); return true; })()");
     assert((await text()).includes('Forward via 209.165.200.226'), 'default route not chosen');
-    await go('t-15.4-understand');
+    await widget('adfloat');
     await pick('af-p', 'OSPF');
     assert((await text()).includes('lower AD'), 'floating AD below OSPF should be flagged');
     const e = await errors();
@@ -468,7 +479,7 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
     await sleep(300);
     assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'lab page scrolls sideways on mobile');
     await shot('ui-mobile-lab');
-    await go('tlab-9.3.3');
+    await go('tlab-3.4.5');
     await sleep(300);
     assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), 'instructor activity page scrolls sideways on mobile');
     await cmd('Emulation.clearDeviceMetricsOverride');

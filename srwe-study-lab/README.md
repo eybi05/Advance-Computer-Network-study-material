@@ -2,16 +2,18 @@
 
 **Exam prep.** The app opens with the announced INFT 4732 final (30 December 2026): `#prep` shows the countdown, the twelve announced areas with the weakest first, the labs to practise and a printable command sheet, and `#exam-inft4732` is a mock final with single-answer, multiple-answer and open-ended questions. Dates, scope and all practice exams live in `js/data/course.js`; change them there only.
 
+**Only exam modules are shown.** Modules 7, 8, 9, 15 and 16 (DHCPv4, SLAAC/DHCPv6, FHRP, static routing and its troubleshooting) are not named in the exam announcement, so `js/app/scope.js` leaves them out of the app. Their content is still in the repository: set `extras: []` in `js/data/course.js` to show them again.
+
 A self-contained study system for **CCNA Switching, Routing and Wireless Essentials (SRWE) v7, modules 1–16**. It is built from the slide decks in the parent folder (`SRWE_Module_1.pptx` … `SRWE_Module_16.pptx`), including the content of their screenshots. Modules 17–20 (single-area OSPFv2, IPv4 ACLs, NAT, and network attacks with sniffing and spoofing) have no slides here and are written from standard CCNA material.
 
 Every topic goes through four stages:
 
 | Stage | What you do |
 |---|---|
-| **Read** | A lesson for each of the 75 course topics, covering every slide, with CLI examples and **slide errata** where the official deck is wrong. |
+| **Read** | A lesson for each of the 59 exam topics, covering every slide, with CLI examples and **slide errata** where the official deck is wrong. |
 | **Understand** | The core idea, why it matters, an analogy, common traps, "explain it yourself" prompts with model answers, interactive visuals, and a 3-question check. |
-| **Practice** | 826 quiz questions (multiple choice, choose-N, ordering, matching, true/false, **typed IOS commands** and **open-ended questions** you grade against a model answer), 386 spaced-repetition flashcards, 35 command drills, and timed practice exams: a mock of the announced final, one per course checkpoint, and a full review. |
-| **Apply** | 31 labs that you build and configure in **your own Cisco Packet Tracer**. You paste the output of show commands, `ping` and `ipconfig` back into the lab page, and every task is checked from that output. Plus the **28 Packet Tracer activities your instructor shared**, with their instructions, topology and a place for your answers. |
+| **Practice** | 671 quiz questions (multiple choice, choose-N, ordering, matching, true/false, **typed IOS commands** and **open-ended questions** you grade against a model answer), 319 spaced-repetition flashcards, 26 command drills, and timed practice exams: a mock of the announced final, one per course checkpoint, and a full review. |
+| **Apply** | 25 labs that you build and configure in **your own Cisco Packet Tracer**. You paste the output of show commands, `ping` and `ipconfig` back into the lab page, and every task is checked from that output. Plus **23 of the Packet Tracer activities your instructor shared**, with their instructions, topology and a place for your answers. |
 
 Each topic shows four status lights (Read · Understand · Practice · Apply), like port LEDs on a switch.
 
@@ -47,6 +49,8 @@ python3 tools/pkt/build.py m3-vlans
 
 The checker reads `show running-config`, `show startup-config`, `show vlan brief`, `show interfaces trunk`, `show interfaces`, `show ip interface (brief)`, `show ipv6 interface (brief)`, `show etherchannel summary`, `show spanning-tree`, `show spanning-tree summary`, `show ip route`, `show ipv6 route`, `show ip ospf neighbor`, `show ip nat translations`, `show standby (brief)`, `show ip dhcp binding`, `show ipv6 dhcp pool`, `show port-security`, `show port-security interface`, `show ip dhcp snooping`, `show mac address-table`, `show cdp neighbors`, `show ip ssh`, `show version`, IOS `ping`/`traceroute`, and on PCs `ipconfig /all`, `ping`, `tracert`, `ssh` and `telnet`. Abbreviated commands (`sh run`, `sh ip int br`) are recognised, `--More--` prompts are ignored, and a paste without prompts is recognised by the shape of the output. Line passwords encrypted with `service password-encryption` (type 7) are decoded for checking.
 
+Labs of the hidden modules are marked *(hidden)*.
+
 | Module | Labs |
 |---|---|
 | 1 | Basic switch configuration · switch ports (duplex/speed) · SSH · basic router and dual-stack interfaces |
@@ -55,16 +59,16 @@ The checker reads `show running-config`, `show startup-config`, `show vlan brief
 | 4 | Router-on-a-stick · Layer 3 switch with OSPF · troubleshoot inter-VLAN routing |
 | 5 | Investigate STP · root bridge, Rapid PVST+ and PortFast |
 | 6 | LACP and PAgP EtherChannels · troubleshoot EtherChannel |
-| 7 | DHCPv4 server, relay and client |
-| 8 | SLAAC, stateless and stateful DHCPv6 |
-| 9 | HSRP |
+| 7 *(hidden)* | DHCPv4 server, relay and client |
+| 8 *(hidden)* | SLAAC, stateless and stateful DHCPv6 |
+| 9 *(hidden)* | HSRP |
 | 10 | CDP reconnaissance, local AAA and SSH |
 | 11 | Switch security (all mitigations) · port security violation and recovery |
 | 12 | Two access points in one ESS |
 | 13 | Wireless home router · WLANs on a WLC (WPA2-PSK and WPA2-Enterprise with RADIUS) |
 | 14 | Router configuration review and reading the routing table |
-| 15 | IPv4/IPv6 static and default routes · floating static and host routes |
-| 16 | Troubleshoot static and default routes |
+| 15 *(hidden)* | IPv4/IPv6 static and default routes · floating static and host routes |
+| 16 *(hidden)* | Troubleshoot static and default routes |
 | 17 | Single-area OSPFv2 with a shared default route |
 | 18 | Standard and extended IPv4 ACLs, vty protection and anti-spoofing |
 | 19 | Static NAT and PAT |
@@ -136,6 +140,7 @@ js/data/drills.js, drills2–3.js     command drills
 js/data/labkit.js, labs1–4.js       Packet Tracer labs and their check builders
 js/data/teacher-labs.js             instructor's activities (generated by tools/pkt/teacher.py)
 js/data/reference.js, reference2–3.js command reference and glossary
+js/app/scope.js         leaves the modules in course.extras out of the app
 js/app/                 core (storage, router, progress), views, widgets, widgets2, practice, prep, labs, teacher, main
 tools/pkt/              Packet Tracer file tools: build.py, finalize.py, teacher.py (imports the instructor's activities)
 tests/                  Node and Chrome tests

@@ -218,6 +218,17 @@ test('mock final: exact mix of types, in scope, every area covered, no repeats',
     for (const a of C.exam.areas) assert(qs.some((q) => a.topics.includes(q.t)), 'nothing from ' + a.title);
   }
 });
+test('modules outside the exam are left out of the whole app, and nothing else is', () => {
+  const A = load(DATA.concat(['js/app/scope.js', 'js/app/core.js']));
+  const out = (t) => C.extras.includes(Number(String(t).split('.')[0]));
+  assert(C.extras.length && C.extras.every((n) => modules.includes(n)), 'extras: ' + C.extras);
+  assert(A.App.topics().every((t) => scopeTopics.has(t.id)) && A.App.topics().length === scopeTopics.size, 'the app should hold exactly the exam topics');
+  for (const [k, of] of [['quiz', (x) => x.t], ['cards', (x) => x.t], ['drills', (x) => x.t], ['reference', (x) => x.t], ['glossary', (x) => x[2]], ['labs', (x) => x.module], ['teacherLabs', (x) => x.module]]) {
+    assert(!A[k].some((x) => out(of(x))) && A[k].length === SRWE[k].filter((x) => !out(of(x))).length, k + ' not filtered correctly');
+  }
+  for (const l of A.labs) for (const t of l.topics) assert(!out(t), l.id + ' links to removed topic ' + t);
+  for (const ex of A.course.exams) assert(!(ex.mods || []).some(out) && A.App.examQuestions(ex).length === ex.n, 'exam ' + ex.key);
+});
 test('checkpoint exams: full length, balanced across their modules', () => {
   for (const ex of C.exams.filter((e) => !e.types)) {
     const qs = CORE.App.examQuestions(ex);

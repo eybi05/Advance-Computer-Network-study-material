@@ -295,6 +295,7 @@
     else if (arg === 'mixed') { qs = App.shuffle(SRWE.quiz).slice(0, 20); scope = 'mixed'; title = 'Mixed review'; }
     else if (/^m\d+$/.test(arg)) {
       const m = App.modules().find((x) => 'm' + x.num === arg);
+      if (!m) { page.appendChild(h('div', { class: 'empty' }, 'Unknown quiz ' + arg)); return; }
       qs = App.shuffle(SRWE.quiz.filter((q) => m.topics.some((t) => t.id === q.t))).slice(0, 20);
       scope = 'module:' + arg; title = 'Module ' + m.num; back = 'm' + m.num;
     } else {
@@ -364,7 +365,7 @@
     if (!arg) return cardsHome(page);
     let filter, label;
     if (arg === 'all') { filter = null; label = 'All topics'; }
-    else if (/^m\d+$/.test(arg)) { const m = App.modules().find((x) => 'm' + x.num === arg); filter = (c) => m.topics.some((t) => t.id === c.t); label = 'Module ' + m.num + ': ' + m.title; }
+    else if (/^m\d+$/.test(arg)) { const m = App.modules().find((x) => 'm' + x.num === arg); if (!m) { page.appendChild(h('div', { class: 'empty' }, 'Unknown deck')); return; } filter = (c) => m.topics.some((t) => t.id === c.t); label = 'Module ' + m.num + ': ' + m.title; }
     else { const t = App.topic(arg); if (!t) { page.appendChild(h('div', { class: 'empty' }, 'Unknown deck')); return; } filter = (c) => c.t === arg; label = 'Topic ' + t.id + ': ' + t.title; }
     App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Flashcards', href: 'cards' }, { label: label }], title: 'Flashcards', lead: label });
     cardSession(page, filter, false);
