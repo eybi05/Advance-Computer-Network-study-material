@@ -127,8 +127,8 @@ def expand_range(spec):
 GLOBAL_PREFIXES = ('interface ', 'line ', 'router ', 'ip dhcp pool ', 'ipv6 dhcp pool ', 'hostname ', 'ip route ', 'ipv6 route ',
                    'ip default-gateway ', 'ipv6 unicast-routing', 'ip dhcp excluded-address ', 'no ip domain', 'ip domain',
                    'enable ', 'service ', 'no service ', 'username ', 'banner ', 'spanning-tree mode ', 'spanning-tree vlan ',
-                   'vlan ', 'no vlan ', 'crypto ', 'ip ssh ', 'ip routing', 'no ip routing', 'cdp run', 'no cdp run')
-BLOCK_PREFIXES = ('interface ', 'line ', 'router ', 'ip dhcp pool ', 'ipv6 dhcp pool ')
+                   'vlan ', 'no vlan ', 'crypto ', 'ip ssh ', 'access-list ', 'ip access-list ', 'ip nat inside source ', 'ip nat pool ', 'ip routing', 'no ip routing', 'cdp run', 'no cdp run')
+BLOCK_PREFIXES = ('interface ', 'line ', 'router ', 'ip dhcp pool ', 'ipv6 dhcp pool ', 'ip access-list ')
 
 
 class Config:
@@ -195,7 +195,7 @@ class Config:
         if head.startswith(('ip dhcp pool', 'ipv6 dhcp pool')):
             at = self.top()
         else:
-            at = self.after_last(lambda h, s: h.startswith(('interface ', 'router ')), lambda: len(self.items))
+            at = self.after_last(lambda h, s: h.startswith(('interface ', 'router ', 'ip access-list ')), lambda: len(self.items))
         self.insert(at, ['!', None])
         return self.insert(at + 1, [head, []])
 
@@ -248,7 +248,7 @@ class Config:
             return
         if low.startswith(('enable ', 'ip dhcp excluded-address')):
             at = self.top()
-        elif low.startswith(('ip route ', 'ipv6 route ')):
+        elif low.startswith(('ip route ', 'ipv6 route ', 'ip nat ', 'access-list ')):
             at = self.after_last(lambda h, s: h == 'ip classless' or h.startswith(('ip route ', 'ipv6 route ')),
                                  lambda: self.after_last(lambda h, s: h.startswith(('interface ', 'router ')), lambda: len(self.items)))
         elif low.startswith('ip default-gateway'):
@@ -360,7 +360,7 @@ def apply_start(cfg, cmds, vlans):
             mode, targets = 'if', [cfg.interface(canon_if(cmd.split(None, 1)[1]))]
         elif low.startswith('line '):
             mode, targets = 'line', cfg.lines_for(low)
-        elif low.startswith(('router ', 'ip dhcp pool ', 'ipv6 dhcp pool ')):
+        elif low.startswith(('router ', 'ip dhcp pool ', 'ipv6 dhcp pool ', 'ip access-list ')):
             mode, targets = 'block', [cfg.section(cmd)]
         elif re.match(r'vlan [\d,\- ]+$', low):
             ids = [n for part in low[5:].split(',') for n in (range(int(part.split('-')[0]), int(part.split('-')[-1]) + 1))]

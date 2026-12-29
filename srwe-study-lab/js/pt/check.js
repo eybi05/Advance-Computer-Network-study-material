@@ -145,6 +145,8 @@
     if (a === 'ip' && pre(b, 'ssh', 2)) return { kind: 'ssh' };
     if (pre(a, 'version', 3)) return { kind: 'version' };
     if (a === 'ip' && pre(b, 'arp', 2)) return { kind: 'arpinspect' };
+    if (a === 'ip' && pre(b, 'ospf', 2) && pre(c, 'neighbor', 1)) return { kind: 'ospfnbr' };
+    if (a === 'ip' && b === 'nat' && pre(c, 'translations', 1)) return { kind: 'nat' };
     if (a === 'ip' && pre(b, 'ospf', 2)) return { kind: 'ospf' };
     return { kind: 'other' };
   }
@@ -170,6 +172,8 @@
     if (/Sending \d+, \d+-byte ICMP Echos to/.test(t) || /^Pinging \S+ with \d+ bytes/m.test(t)) return 'ping';
     if (/Tracing (the )?route to/.test(t)) return 'trace';
     if (/(IPv4 Address|IP Address|Physical Address)[ .]*:/.test(t) && /(Connection|adapter)/.test(t)) return 'ipconfig';
+    if (/^Neighbor ID\s+Pri\s+State/m.test(t)) return 'ospfnbr';
+    if (/^Pro\s+Inside global\s+Inside local/m.test(t)) return 'nat';
     if (/SSH (Enabled|Disabled) - version/.test(t)) return 'ssh';
     if (/Device ID\s+Local Intrfce/.test(t)) return 'cdp';
     if (/DHCPv6 pool:/.test(t)) return 'dhcp6pool';
@@ -318,11 +322,59 @@
       }
       return null;
     },
+    /* A numbered or named ACL, or null. acl.test(packet) -> 'permit' | 'deny' */
+    acl(name) {
+      const b = this.block(new RegExp('^ip access-list (standard|extended) ' + name + '$'));
+      const lines = this.findAll(new RegExp('^access-list ' + name + ' (.*)$')).map((m) => m[1]).concat(b ? b.lines : []);
+      if (!lines.length) return null;
+      const n = Number(name);
+      const extended = b ? / extended /.test(b.head) : (n >= 100 && n <= 199) || (n >= 2000 && n <= 2699);
+      return new Acl(lines, extended);
+    },
     banner(kind) { return this.banners[kind || 'motd'] || null; },
     users() {
       return this.findAll(/^username (\S+)(.*)$/).map((m) => ({ name: m[1], secret: /\bsecret\b/.test(m[2]), password: /\bpassword\b/.test(m[2]), priv: Number((/privilege (\d+)/.exec(m[2]) || [])[1] || 1) }));
     },
   };
+  /* ---------- access lists: entries are evaluated like IOS does, so any correct ACL passes, not one wording ---------- */
+  const PORTS = { 'ftp-data': 20, ftp: 21, telnet: 23, smtp: 25, domain: 53, bootps: 67, bootpc: 68, tftp: 69, www: 80, pop3: 110, ntp: 123, snmp: 161, syslog: 514 };
+  function Acl(lines, extended) {
+    this.entries = lines.map((l) => /^(?:\d+ )?((permit|deny) .*)$/.exec(l)).filter(Boolean).map((m) => aclEntry(m[1], extended));
+  }
+  /* First match wins; no match is the implicit deny.
+   * packet: { proto, src, dst, sport, dport, icmp, established } */
+  Acl.prototype.test = function (p) {
+    const inMask = (ip, a) => a.any || (!!ip && ((ip2n(ip) ^ ip2n(a.ip)) & ~ip2n(a.wild)) === 0);
+    const port = (v, q) => !q || (v !== undefined && (q.op === 'eq' ? v === q.a : q.op === 'neq' ? v !== q.a : q.op === 'gt' ? v > q.a : q.op === 'lt' ? v < q.a : v >= q.a && v <= q.b));
+    for (const e of this.entries) {
+      if (e.error) throw new Error('cannot read "' + e.text + '"');
+      if ((e.proto === 'ip' || e.proto === p.proto) && inMask(p.src, e.src) && (!e.dst || inMask(p.dst, e.dst)) && port(p.sport, e.sport) && port(p.dport, e.dport) &&
+        (!e.icmp || e.icmp === p.icmp) && (!e.established || p.established)) return e.action;
+    }
+    return 'deny';
+  };
+  function aclEntry(text, extended) {
+    const w = text.split(/\s+/);
+    const e = { text, action: w.shift(), proto: 'ip' };
+    const addr = () => {
+      const t = w.shift();
+      if (t === 'any') return { any: true };
+      if (t === 'host') return { ip: w.shift(), wild: '0.0.0.0' };
+      if (!IP4.test(t || '')) throw new Error(t);
+      return { ip: t, wild: IP4.test(w[0] || '') ? w.shift() : '0.0.0.0' };
+    };
+    const num = (t) => { const n = /^\d+$/.test(t) ? Number(t) : PORTS[t]; if (n === undefined) throw new Error(t); return n; };
+    const port = () => { if (!/^(eq|neq|gt|lt|range)$/.test(w[0] || '')) return null; const op = w.shift(); const a = num(w.shift()); return { op, a, b: op === 'range' ? num(w.shift()) : a }; };
+    try {
+      if (extended) {
+        e.proto = w.shift();
+        e.src = addr(); e.sport = port(); e.dst = addr(); e.dport = port();
+        if (e.proto === 'icmp' && w.length && w[0] !== 'log') e.icmp = w.shift();
+      } else e.src = addr();
+      for (const t of w) { if (t === 'established') e.established = true; else if (t !== 'log') throw new Error(t); }
+    } catch (x) { e.error = true; }
+    return e;
+  }
   /* A line password, decoded if it is type 7. */
   PT.linePassword = function (block) {
     const l = (block.lines || []).map((x) => /^password(?: (\d))? (\S+)/.exec(x)).find(Boolean);
@@ -538,7 +590,7 @@
       if ((m = /^Gateway of last resort is (\S+) to network (\S+)/.exec(ln))) { gw = m[1]; gwSet = true; continue; }
       if (/^Gateway of last resort is not set/.test(ln)) { gwSet = false; continue; }
       if ((m = /^\s*(\d+\.\d+\.\d+\.\d+)\/(\d+) is (variably )?subnetted/.exec(ln))) { defLen = m[3] ? null : Number(m[2]); last = null; continue; }
-      m = /^([A-Za-z][A-Za-z0-9]{0,2}\*?|\*)(?:\s+([A-Z][A-Z0-9]?\*?))?\s+(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?\s+(.*)$/.exec(ln);
+      m = /^([A-Za-z][A-Za-z0-9]{0,2}\*?|O\*(?:E[12]|N[12]|IA)|\*)(?:\s+([A-Z][A-Z0-9]?\*?))?\s+(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?\s+(.*)$/.exec(ln);
       if (m && !/ - /.test(ln.slice(0, 12))) {
         const code = (m[1] + (m[2] ? ' ' + m[2] : '')).replace(/\s+/g, ' ');
         const len = m[4] !== undefined ? Number(m[4]) : (defLen !== null ? defLen : (m[3] === '0.0.0.0' ? 0 : null));
@@ -586,6 +638,25 @@
       has(code, net, len) { const n = v6(net); return routes.some((r) => r.base === code && r.net === n && (len === undefined || r.len === len)); },
       defaultRoute() { return routes.find((r) => r.net === v6('::') && r.len === 0) || null; },
     };
+  };
+
+  /* ---------- show ip ospf neighbor ---------- */
+  P.ospfnbr = function (t) {
+    const list = [];
+    for (const ln of clean(t).split('\n')) {
+      const m = /^(\d+\.\d+\.\d+\.\d+)\s+(\d+)\s+(\w+)\/\s*(\S+)\s+\S+\s+(\d+\.\d+\.\d+\.\d+)\s+(\S+)/.exec(ln);
+      if (m) list.push({ id: m[1], pri: Number(m[2]), state: m[3].toUpperCase(), role: m[4], address: m[5], ifc: ifCanon(m[6]) });
+    }
+    return { list, full(id) { return list.some((n) => n.id === id && n.state === 'FULL'); } };
+  };
+  /* ---------- show ip nat translations ---------- */
+  P.nat = function (t) {
+    const list = [];
+    for (const ln of clean(t).split('\n')) {
+      const m = /^(tcp|udp|icmp|---)\s+(\d+\.\d+\.\d+\.\d+)(?::(\d+))?\s+(\d+\.\d+\.\d+\.\d+)/.exec(ln);
+      if (m) list.push({ proto: m[1] === '---' ? null : m[1], global: m[2], port: m[3] ? Number(m[3]) : null, local: m[4] });
+    }
+    return { list, has(local, global) { return list.some((x) => x.local === local && x.global === global); } };
   };
 
   /* ---------- show standby [brief] ---------- */
@@ -805,7 +876,7 @@
   const NEED_CMD = {
     run: 'show running-config', start: 'show startup-config', vlan: 'show vlan brief', trunk: 'show interfaces trunk', ipbrief: 'show ip interface brief', ipv6brief: 'show ipv6 interface brief',
     ether: 'show etherchannel summary', stp: 'show spanning-tree', stpsum: 'show spanning-tree summary', route: 'show ip route', route6: 'show ipv6 route',
-    standby: 'show standby brief', dhcpbind: 'show ip dhcp binding', psec: 'show port-security', psecif: 'show port-security interface', snoop: 'show ip dhcp snooping',
+    ospfnbr: 'show ip ospf neighbor', nat: 'show ip nat translations', standby: 'show standby brief', dhcpbind: 'show ip dhcp binding', psec: 'show port-security', psecif: 'show port-security interface', snoop: 'show ip dhcp snooping',
     snoopbind: 'show ip dhcp snooping binding', mac: 'show mac address-table', ipconfig: 'ipconfig /all', ssh: 'show ip ssh', cdp: 'show cdp neighbors',
     version: 'show version', ifaces: 'show interfaces', ipif: 'show ip interface', ipv6if: 'show ipv6 interface', dhcp6pool: 'show ipv6 dhcp pool',
   };
@@ -886,6 +957,8 @@
       stpsum: (dev) => need(dev, 'stpsum'),
       route: (dev) => need(dev, 'route'),
       route6: (dev) => need(dev, 'route6'),
+      ospfnbr: (dev) => need(dev, 'ospfnbr'),
+      nat: (dev) => need(dev, 'nat'),
       standby: (dev) => need(dev, 'standby'),
       bind: (dev) => need(dev, 'dhcpbind'),
       psec: (dev) => need(dev, 'psec'),

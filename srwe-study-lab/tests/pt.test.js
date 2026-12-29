@@ -481,5 +481,86 @@ test('grade(): pass / fail / need / answers', () => {
   eq(r[2].need, { dev: 'PC1', what: 'ping 192.168.20.10' });
 });
 
+/* ---------------- OSPF, ACL and NAT evidence ---------------- */
+test('show ip ospf neighbor: ids, states, roles and interfaces', () => {
+  const t = `R1#sh ip ospf nei
+
+Neighbor ID     Pri   State           Dead Time   Address         Interface
+2.2.2.2           1   FULL/BDR        00:00:35    10.0.12.2       GigabitEthernet0/0/1
+3.3.3.3           0   2WAY/DROTHER    00:00:31    10.0.13.2       GigabitEthernet0/0/2
+4.4.4.4           0   FULL/  -        00:00:38    10.0.14.2       Serial0/1/0
+`;
+  const n = PT.parseDevice(t).kinds.ospfnbr;
+  eq(n.list.map((x) => [x.id, x.state, x.role, x.address, x.ifc]), [['2.2.2.2', 'FULL', 'BDR', '10.0.12.2', 'GigabitEthernet0/0/1'], ['3.3.3.3', '2WAY', 'DROTHER', '10.0.13.2', 'GigabitEthernet0/0/2'], ['4.4.4.4', 'FULL', '-', '10.0.14.2', 'Serial0/1/0']]);
+  eq(n.full('2.2.2.2'), true);
+  eq(n.full('3.3.3.3'), false);
+  eq(PT.kindOfText(t.split('\n').slice(1).join('\n')), 'ospfnbr', 'recognised without a prompt');
+});
+test('show ip route: the OSPF default route O*E2', () => {
+  const r = PT.parsers.route('Gateway of last resort is 10.0.12.2 to network 0.0.0.0\n\nO*E2 0.0.0.0/0 [110/1] via 10.0.12.2, 00:04:11, GigabitEthernet0/0/1\nO E2    172.16.0.0/16 [110/20] via 10.0.12.2, 00:04:11, GigabitEthernet0/0/1\n');
+  eq([r.has('O', '0.0.0.0', 0), r.defaultRoute().via, r.defaultRoute().candidate, r.has('O', '172.16.0.0', 16)], [true, ['10.0.12.2'], true, true]);
+});
+test('show ip nat translations: static, dynamic and PAT rows', () => {
+  const t = `R1#show ip nat translations
+Pro  Inside global     Inside local       Outside local      Outside global
+icmp 209.165.200.225:5 192.168.10.10:5    203.0.113.10:5     203.0.113.10:5
+tcp 209.165.200.225:1025 192.168.10.11:1025 203.0.113.10:80  203.0.113.10:80
+---  209.165.200.226   192.168.20.5       ---                ---
+`;
+  const n = PT.parseDevice(t).kinds.nat;
+  eq(n.list.length, 3);
+  eq(n.has('192.168.10.10', '209.165.200.225'), true);
+  eq(n.has('192.168.20.5', '209.165.200.226'), true);
+  eq(n.has('192.168.10.10', '209.165.200.226'), false);
+  eq([n.list[0].proto, n.list[0].port, n.list[2].proto, n.list[2].port], ['icmp', 5, null, null]);
+  eq(PT.kindOfText(t.split('\n').slice(1).join('\n')), 'nat', 'recognised without a prompt');
+});
+const ACLS = `hostname R1
+!
+interface GigabitEthernet0/0/0
+ ip access-group 110 in
+!
+ip access-list standard ADMIN
+ permit host 192.168.10.10
+ 10 permit 192.168.20.0 0.0.0.15
+ip access-list extended WEB
+ remark only web
+ permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq www
+ permit tcp any any established
+ deny icmp any any echo
+ permit ip any any
+!
+access-list 1 permit 192.168.10.0 0.0.0.255
+access-list 110 deny tcp any any range 20 23
+access-list 110 permit udp any host 10.0.0.5 gt 1023
+`;
+test('ACL evaluation: first match wins, implicit deny, wildcard masks', () => {
+  const c = new PT.Config(ACLS);
+  eq(c.acl('ADMIN').test({ src: '192.168.10.10' }), 'permit');
+  eq(c.acl('ADMIN').test({ src: '192.168.10.11' }), 'deny', 'implicit deny');
+  eq(c.acl('ADMIN').test({ src: '192.168.20.15' }), 'permit');
+  eq(c.acl('ADMIN').test({ src: '192.168.20.16' }), 'deny');
+  eq(c.acl('1').test({ src: '192.168.10.200' }), 'permit');
+  eq(c.acl('nope'), null);
+});
+test('ACL evaluation: protocols, ports and established', () => {
+  const w = new PT.Config(ACLS).acl('WEB');
+  eq(w.test({ proto: 'tcp', src: '192.168.10.9', dst: '10.0.0.5', dport: 80 }), 'permit');
+  eq(w.entries.length, 4, 'remarks are not entries');
+  eq(w.test({ proto: 'icmp', src: '1.1.1.1', dst: '2.2.2.2', icmp: 'echo' }), 'deny');
+  eq(w.test({ proto: 'icmp', src: '1.1.1.1', dst: '2.2.2.2', icmp: 'echo-reply' }), 'permit');
+  const n = new PT.Config(ACLS).acl('110');
+  eq(n.test({ proto: 'tcp', src: '1.1.1.1', dst: '2.2.2.2', dport: 22 }), 'deny');
+  eq(n.test({ proto: 'udp', src: '1.1.1.1', dst: '10.0.0.5', dport: 5000 }), 'permit');
+  eq(n.test({ proto: 'udp', src: '1.1.1.1', dst: '10.0.0.5', dport: 53 }), 'deny');
+  const e = new PT.Config('access-list 101 permit tcp any any established').acl('101');
+  eq([e.test({ proto: 'tcp', src: '1.1.1.1', dst: '2.2.2.2', established: true }), e.test({ proto: 'tcp', src: '1.1.1.1', dst: '2.2.2.2' })], ['permit', 'deny']);
+});
+test('ACL evaluation: an entry it cannot read is an error, never a silent pass', () => {
+  let msg = '';
+  try { new PT.Config('access-list 101 permit tcp any object-group X').acl('101').test({ proto: 'tcp', src: '1.1.1.1', dst: '2.2.2.2' }); } catch (e) { msg = e.message; }
+  assert(/object-group/.test(msg), 'no error: ' + msg);
+});
+
 console.log('\nPT tests: ' + pass + ' passed, ' + fail + ' failed');
 if (failures.length) { console.log('\n' + failures.join('\n\n')); process.exitCode = 1; }

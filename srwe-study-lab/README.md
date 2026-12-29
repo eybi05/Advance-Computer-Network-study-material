@@ -1,15 +1,17 @@
 # SRWE Study Lab
 
-A self-contained study system for **CCNA Switching, Routing and Wireless Essentials (SRWE) v7, modules 1–16**. It is built from the slide decks in the parent folder (`SRWE_Module_1.pptx` … `SRWE_Module_16.pptx`), including the content of their screenshots.
+**Exam prep.** The app opens with the announced INFT 4732 final (30 December 2026): `#prep` shows the countdown, the twelve announced areas with the weakest first, the labs to practise and a printable command sheet, and `#exam-inft4732` is a mock final with single-answer, multiple-answer and open-ended questions. Dates, scope and all practice exams live in `js/data/course.js`; change them there only.
+
+A self-contained study system for **CCNA Switching, Routing and Wireless Essentials (SRWE) v7, modules 1–16**. It is built from the slide decks in the parent folder (`SRWE_Module_1.pptx` … `SRWE_Module_16.pptx`), including the content of their screenshots. Modules 17–20 (single-area OSPFv2, IPv4 ACLs, NAT, and network attacks with sniffing and spoofing) have no slides here and are written from standard CCNA material.
 
 Every topic goes through four stages:
 
 | Stage | What you do |
 |---|---|
-| **Read** | A lesson for each of the 64 course topics, covering every slide, with CLI examples and **slide errata** where the official deck is wrong. |
+| **Read** | A lesson for each of the 75 course topics, covering every slide, with CLI examples and **slide errata** where the official deck is wrong. |
 | **Understand** | The core idea, why it matters, an analogy, common traps, "explain it yourself" prompts with model answers, interactive visuals, and a 3-question check. |
-| **Practice** | 676 quiz questions (multiple choice, choose-N, ordering, matching, true/false and **typed IOS commands**), 337 spaced-repetition flashcards, 30 command drills, and timed practice exams for each course checkpoint (modules 1–4, 5–6, 7–9, 10–13, 14–16) plus a final. |
-| **Apply** | 28 labs that you build and configure in **your own Cisco Packet Tracer**. You paste the output of show commands, `ping` and `ipconfig` back into the lab page, and every task is checked from that output. Plus the **28 Packet Tracer activities your instructor shared**, with their instructions, topology and a place for your answers. |
+| **Practice** | 826 quiz questions (multiple choice, choose-N, ordering, matching, true/false, **typed IOS commands** and **open-ended questions** you grade against a model answer), 386 spaced-repetition flashcards, 35 command drills, and timed practice exams: a mock of the announced final, one per course checkpoint, and a full review. |
+| **Apply** | 31 labs that you build and configure in **your own Cisco Packet Tracer**. You paste the output of show commands, `ping` and `ipconfig` back into the lab page, and every task is checked from that output. Plus the **28 Packet Tracer activities your instructor shared**, with their instructions, topology and a place for your answers. |
 
 Each topic shows four status lights (Read · Understand · Practice · Apply), like port LEDs on a switch.
 
@@ -18,7 +20,7 @@ Each topic shows four status lights (Read · Understand · Practice · Apply), l
 Open **`index.html`** in Chrome, Firefox or Edge. You can also open `START-SRWE-STUDY-LAB.html`, which sits next to the slide decks. No installation or internet connection is needed. When you are online, the IBM Plex and JetBrains Mono fonts load from Google Fonts; offline, your system fonts are used.
 
 ```bash
-xdg-open ~/Desktop/adv/srwe-study-lab/index.html
+xdg-open srwe-study-lab/index.html   # from the repository folder
 ```
 
 Progress, pasted lab output and answers are saved automatically in your browser (localStorage). To keep a copy or move it to another browser, use **Settings & progress → Create backup** and **Restore from text**.
@@ -43,7 +45,7 @@ python3 tools/pkt/build.py m3-vlans
 
 `build.py` needs `node` and libgcrypt (standard on Linux). It clones devices from the templates in `tools/pkt/templates`; `tools/pkt/extract.py` refreshes those from a Packet Tracer install. The activity's assessment tree comes from `tools/pkt/trees`: `finalize.py` has Packet Tracer itself open and save each activity twice (answer network solved, and answer network as the starting network), so Packet Tracer writes every setting with its own name and value, and scores the ones the solution changes. It needs Packet Tracer 9, Xephyr and python3-xlib, and runs Packet Tracer on a private off-screen display with a copy of `~/pt`. `ptfile.py` reads and writes the `.pkt`/`.pka` format (and Packet Tracer's encrypted logs in `~/pt/logs`), so `python3 -c "import sys; sys.path.insert(0, 'tools/pkt'); import ptfile; print(ptfile.decode(open('pt/m3-vlans.pkt', 'rb').read())[:300])"` shows a file's XML.
 
-The checker reads `show running-config`, `show startup-config`, `show vlan brief`, `show interfaces trunk`, `show interfaces`, `show ip interface (brief)`, `show ipv6 interface (brief)`, `show etherchannel summary`, `show spanning-tree`, `show spanning-tree summary`, `show ip route`, `show ipv6 route`, `show standby (brief)`, `show ip dhcp binding`, `show ipv6 dhcp pool`, `show port-security`, `show port-security interface`, `show ip dhcp snooping`, `show mac address-table`, `show cdp neighbors`, `show ip ssh`, `show version`, IOS `ping`/`traceroute`, and on PCs `ipconfig /all`, `ping`, `tracert`, `ssh` and `telnet`. Abbreviated commands (`sh run`, `sh ip int br`) are recognised, `--More--` prompts are ignored, and a paste without prompts is recognised by the shape of the output. Line passwords encrypted with `service password-encryption` (type 7) are decoded for checking.
+The checker reads `show running-config`, `show startup-config`, `show vlan brief`, `show interfaces trunk`, `show interfaces`, `show ip interface (brief)`, `show ipv6 interface (brief)`, `show etherchannel summary`, `show spanning-tree`, `show spanning-tree summary`, `show ip route`, `show ipv6 route`, `show ip ospf neighbor`, `show ip nat translations`, `show standby (brief)`, `show ip dhcp binding`, `show ipv6 dhcp pool`, `show port-security`, `show port-security interface`, `show ip dhcp snooping`, `show mac address-table`, `show cdp neighbors`, `show ip ssh`, `show version`, IOS `ping`/`traceroute`, and on PCs `ipconfig /all`, `ping`, `tracert`, `ssh` and `telnet`. Abbreviated commands (`sh run`, `sh ip int br`) are recognised, `--More--` prompts are ignored, and a paste without prompts is recognised by the shape of the output. Line passwords encrypted with `service password-encryption` (type 7) are decoded for checking.
 
 | Module | Labs |
 |---|---|
@@ -63,6 +65,9 @@ The checker reads `show running-config`, `show startup-config`, `show vlan brief
 | 14 | Router configuration review and reading the routing table |
 | 15 | IPv4/IPv6 static and default routes · floating static and host routes |
 | 16 | Troubleshoot static and default routes |
+| 17 | Single-area OSPFv2 with a shared default route |
+| 18 | Standard and extended IPv4 ACLs, vty protection and anti-spoofing |
+| 19 | Static NAT and PAT |
 
 ## Instructor's labs
 
@@ -122,16 +127,18 @@ index.html              app shell (open this)
 css/app.css             design system (dark and light themes)
 js/app/cmd.js           typed IOS command checker (abbreviations, interface names, values)
 js/pt/check.js          Packet Tracer output parsers, evidence and task grading
-js/data/m1–m16.js       lessons (Read + Understand) per module
+js/data/course.js       exam date and scope, practice exams, command sheet
+js/data/m1–m20.js       lessons (Read + Understand) per module
 js/data/quiz.js, cards.js           modules 1–4 questions and flashcards
-js/data/practice-kit.js, mN-practice.js   modules 5–16 questions and flashcards
-js/data/drills.js, drills2.js       command drills
-js/data/labkit.js, labs1–3.js       Packet Tracer labs and their check builders
+js/data/practice-kit.js, mN-practice.js   modules 5–20 questions and flashcards
+js/data/open.js         open-ended questions for the exam areas
+js/data/drills.js, drills2–3.js     command drills
+js/data/labkit.js, labs1–4.js       Packet Tracer labs and their check builders
 js/data/teacher-labs.js             instructor's activities (generated by tools/pkt/teacher.py)
-js/data/reference.js, reference2.js command reference and glossary
-js/app/                 core (storage, router, progress), views, widgets, widgets2, practice, labs, teacher, main
+js/data/reference.js, reference2–3.js command reference and glossary
+js/app/                 core (storage, router, progress), views, widgets, widgets2, practice, prep, labs, teacher, main
 tools/pkt/              Packet Tracer file tools: build.py, finalize.py, teacher.py (imports the instructor's activities)
 tests/                  Node and Chrome tests
 ```
 
-Content is plain data, so it is easy to extend. Add a question with the helpers in `practice-kit.js` (put the correct option first; options are shuffled), a lab to `labs3.js` (devices, cabling, starting configuration, tasks with `check(h)` functions built from `labkit.js`, what to `collect`, and a solution) plus its solved output in `tests/labs.fixtures.js`, then run `node tests/data.test.js`.
+Content is plain data, so it is easy to extend. Add a question with the helpers in `practice-kit.js` (put the correct option first; options are shuffled), a lab to `labs4.js` (devices, cabling, starting configuration, tasks with `check(h)` functions built from `labkit.js`, what to `collect`, and a solution) plus its solved output in `tests/labs.fixtures.js`, then run `node tests/data.test.js`.

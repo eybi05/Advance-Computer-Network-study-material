@@ -204,4 +204,30 @@ module.exports = {
     const R1 = dev(lab, 'R1', '4331', ok), R2 = dev(lab, 'R2', '4331', ok), R3 = dev(lab, 'R3', '4331', ok);
     return { R1: R1.showRun(), R2: R2.showRun() + R2.showRoute(), R3: R3.showRun(), PC1: fx.ping('192.168.2.10', ok) + fx.ping('2001:db8:cafe:2::10', ok), PC3: fx.ping('172.16.1.10', ok) };
   }),
+  /* ---------------- M17–M19 ---------------- */
+  'm17-ospf': both((lab, ok) => {
+    const R = (n) => dev(lab, n, '4331', ok), R1 = R('R1'), R2 = R('R2'), R3 = R('R3');
+    const o = (net, cost, via, ifc) => 'O       ' + net + ' [110/' + cost + '] via ' + via + ', 00:04:11, GigabitEthernet0/0/' + ifc;
+    const nbr = (host, rows) => host + '#show ip ospf neighbor\n\nNeighbor ID     Pri   State           Dead Time   Address         Interface\n' + rows.map((r) => r[0] + '           1   ' + r[1] + '        00:00:35    ' + r[2] + '       GigabitEthernet0/0/' + r[3]).join('\n') + '\n';
+    return {
+      R1: R1.showRun() + (ok ? nbr('R1', [['2.2.2.2', 'FULL/BDR', '10.0.12.2', 1], ['3.3.3.3', 'FULL/DR', '10.0.13.2', 2]]) : 'R1#show ip ospf neighbor\n') +
+        R1.showRoute(ok ? [o('192.168.2.0/24', 2, '10.0.12.2', 1), o('192.168.3.0/24', 2, '10.0.13.2', 2), 'O*E2 0.0.0.0/0 [110/1] via 10.0.12.2, 00:04:11, GigabitEthernet0/0/1'] : []),
+      R2: R2.showRun(), R3: R3.showRun(),
+      PC1: fx.ping('192.168.3.10', ok) + fx.ping('203.0.113.1', ok),
+    };
+  }),
+  'm18-acl': both((lab, ok) => {
+    const R1 = dev(lab, 'R1', '4331', ok);
+    return {
+      R1: R1.showRun(),
+      PC1: fx.session('telnet', '192.168.10.1', null, true, 'R1'),
+      PC2: fx.session('telnet', '192.168.20.1', null, !ok, 'R1') + fx.ping('10.0.0.5', true),
+      PC3: fx.ping('10.0.0.5', !ok) + fx.ping('192.168.10.10', true),
+    };
+  }),
+  'm19-nat': both((lab, ok) => {
+    const R1 = dev(lab, 'R1', '4331', ok);
+    const t = 'R1#show ip nat translations\nPro  Inside global     Inside local       Outside local      Outside global\n' + (ok ? 'icmp 209.165.200.225:5 192.168.10.10:5    203.0.113.10:5     203.0.113.10:5\nicmp 209.165.200.225:1024 192.168.10.11:5 203.0.113.10:5     203.0.113.10:1024\n---  209.165.200.227   192.168.20.5       ---                ---\n' : '');
+    return { R1: R1.showRun() + t, PC1: fx.ping('203.0.113.10', ok), PC2: fx.ping('203.0.113.10', ok), Web: fx.ping('209.165.200.227', ok) };
+  }),
 };

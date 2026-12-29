@@ -40,6 +40,7 @@ SKIP = [
     r'> IOS Configuration >', r'> Startup Config$', r'> Physical Location$', r'> Link to ', r'> Port Up$',
     r'> MAC Address$', r'> BIA$', r'> STP > VLANs > [^>]+ > VLAN Number$', r'> Custom Device Properties',
     r'> ARP Table', r'> MAC Table', r'> Routing Table', r'> CDP', r'> Neighbors', r'> Area Status', r'> Port Type$',
+    r'> OSPF > [^>]+ > (Auto Cost|Distances > Global|Log Adjacency Changes)$',
     r'> Bandwidth$', r'> Duplex$', r'^Instruction', r'^Resource', r'^ConnectivityTests', r'^CodeTesting', r'^Remote Network',
     r'^Encircling Tests', r'^Power Distribution Device', r'> Flash Files > vlan\.dat$',
 ]
@@ -79,7 +80,9 @@ class PacketTracer:
     def open(self, path, limit=120):
         self.fresh_home()
         env = dict(os.environ, HOME=self.home, DISPLAY=':%d' % self.num)
-        self.pt = subprocess.Popen([APPIMAGE, path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        # An empty stdin answers the launcher's "activate this version?" with no. Yes would change the real
+        # user's file associations: the launcher does not honour HOME for that.
+        self.pt = subprocess.Popen([APPIMAGE, path], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         t0 = time.time()
         while time.time() - t0 < limit:
             time.sleep(1)
@@ -261,9 +264,9 @@ def main():
             for kind, calibrate in (('answer', False), ('start', True)):
                 path = os.path.join(WORK, '%s.%s.pka' % (lab['id'], kind))
                 if a.fresh or not os.path.exists(path):
+                    pt = pt or PacketTracer()
                     with open(path, 'wb') as f:
                         f.write(ptfile.encode(activity.build(lab, calibrate=calibrate)[0]))
-                    pt = pt or PacketTracer()
                     try:
                         pt.open(path)
                         pt.save(path)

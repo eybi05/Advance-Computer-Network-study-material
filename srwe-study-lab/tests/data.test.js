@@ -35,9 +35,9 @@ test('every script in index.html exists and parses', () => {
 
 test('modules are numbered 1..n and every topic has read + understand content', () => {
   modules.forEach((n, i) => assert(n === i + 1, 'module numbers: ' + modules.join(',')));
-  for (const t of Object.values(topics)) {
+  for (const m of SRWE.content.modules) for (const t of m.topics) {
     assert(t.read && t.read.length > 500, t.id + ' read too short');
-    assert(t.slides && t.objective, t.id + ' slides/objective');
+    assert(t.objective && (m.deck ? t.slides : m.source), t.id + ' needs an objective and slides, or a source for its module');
     const u = t.understand;
     assert(u && u.big && u.why && u.analogy && u.keys.length >= 3 && u.traps.length >= 2 && u.explain.length >= 2, t.id + ' understand incomplete');
     assert(Array.isArray(u.widgets), t.id + ' widgets');
@@ -66,6 +66,8 @@ test('quiz bank structure', () => {
     if (q.type === 'order') assert(q.items.length >= 3, q.id + ' order items');
     if (q.type === 'match') assert(q.pairs.length >= 3 && new Set(q.pairs.map((p) => p[1])).size === q.pairs.length, q.id + ' match pairs');
     if (q.type === 'tf') assert(typeof q.ans === 'boolean', q.id + ' tf');
+    if (q.type === 'open') assert(q.points.length >= 3 && q.a.length > 80, q.id + ' open questions need 3+ grading points and a model answer');
+    assert(['mc', 'multi', 'order', 'match', 'tf', 'cli', 'open'].includes(q.type), q.id + ' type ' + q.type);
     if (q.type === 'cli') assert(q.prompt && q.answer, q.id + ' cli needs prompt and answer');
   }
   for (const t of Object.keys(topics)) {
@@ -145,7 +147,7 @@ test('lab definitions are complete', () => {
     for (const d of Object.keys(lab.solution || {})) assert(devs.has(d), lab.id + ' solution device ' + d);
     lab.tasks.forEach((t, i) => assert(t.text && (typeof t.check === 'function' || t.answer !== undefined || t.self), lab.id + ' task ' + (i + 1)));
   }
-  for (const m of modules) assert(SRWE.labs.some((l) => l.module === m), 'module ' + m + ' has no lab');
+  for (const m of modules) assert(SRWE.labs.some((l) => l.module === m || (l.topics || []).some((t) => topics[t].id.split('.')[0] === String(m))), 'module ' + m + ' has no lab');
 });
 
 function answersFor(lab, pasted) {
@@ -187,6 +189,44 @@ for (const lab of SRWE.labs) {
     assert(n <= checked.length * 0.6, n + ' of ' + checked.length + ' checked tasks pass at the start');
   });
 }
+
+/* ---------- course plan (js/data/course.js): exam scope and practice exams ---------- */
+const CORE = load(DATA.concat(['js/app/core.js']));
+const C = CORE.course;
+const scopeTopics = new Set([].concat(...C.exam.areas.map((a) => a.topics)));
+test('course exam: dates parse, every area names real topics, VPN is out of scope', () => {
+  assert(Date.parse(C.exam.start) < Date.parse(C.exam.end), 'exam times');
+  assert(C.exam.stages.reduce((n, s) => n + s.weight, 0) === 55, 'stage weights');
+  assert(C.exam.areas.length === 12, 'the announcement lists 12 areas');
+  for (const a of C.exam.areas) { assert(a.topics.length, a.title); for (const t of a.topics) assert(topics[t], a.title + ': unknown topic ' + t); }
+  for (const t of scopeTopics) assert(!/VPN|IPsec/i.test(topics[t].title), 'VPN topic ' + t + ' is in scope');
+  for (const id of C.exam.labs) assert(SRWE.labs.some((l) => l.id === id), 'unknown lab ' + id);
+});
+test('every exam area has single-answer, multiple-answer and open-ended questions', () => {
+  for (const a of C.exam.areas) for (const type of ['mc', 'multi', 'open']) {
+    const n = SRWE.quiz.filter((q) => a.topics.includes(q.t) && q.type === type).length;
+    assert(n >= (type === 'mc' ? 6 : 2), a.title + ' has only ' + n + ' ' + type);
+  }
+});
+test('mock final: exact mix of types, in scope, every area covered, no repeats', () => {
+  const ex = C.exams.find((e) => e.key === 'inft4732');
+  for (let k = 0; k < 25; k++) {
+    const qs = CORE.App.examQuestions(ex);
+    assert(qs.length === ex.n && new Set(qs.map((q) => q.id)).size === ex.n, qs.length + ' questions, or repeats');
+    for (const [type, n] of Object.entries(ex.types)) assert(qs.filter((q) => q.type === type).length === n, type + ' count');
+    assert(qs.every((q) => scopeTopics.has(q.t)), 'question out of scope');
+    for (const a of C.exam.areas) assert(qs.some((q) => a.topics.includes(q.t)), 'nothing from ' + a.title);
+  }
+});
+test('checkpoint exams: full length, balanced across their modules', () => {
+  for (const ex of C.exams.filter((e) => !e.types)) {
+    const qs = CORE.App.examQuestions(ex);
+    assert(qs.length === ex.n, ex.key + ': ' + qs.length + ' of ' + ex.n);
+    const mods = ex.mods || modules;
+    const per = mods.map((m) => qs.filter((q) => q.t.split('.')[0] === String(m)).length);
+    assert(Math.max(...per) - Math.min(...per) <= 1, ex.key + ' unbalanced: ' + per);
+  }
+});
 
 /* ---------- instructor's activities (js/data/teacher-labs.js, imported by tools/pkt/teacher.py) ---------- */
 const TL = SRWE.teacherLabs || [];

@@ -155,6 +155,57 @@
   };
   K.lastResort = (dev, gw) => (h) => { const r = h.route(dev); return r.gw === gw || 'Gateway of last resort on ' + dev + ' is ' + (r.gwSet ? r.gw : 'not set') + ', expected ' + gw + '.'; };
 
+  /* ---------- OSPF ---------- */
+  const ospf = (h, dev) => h.run(dev).block(/^router ospf /);
+  K.ospfLines = (dev, ...want) => (h) => {
+    const b = ospf(h, dev);
+    if (!b) return dev + ' has no router ospf process.';
+    for (const [re, msg] of want) if (!b.lines.some((l) => re.test(l))) return msg + ' (' + dev + ').';
+    return true;
+  };
+  /* the interface takes part in area 0, by a network statement or by ip ospf ... area */
+  K.ospfOn = (dev, ifcs) => (h) => {
+    const b = ospf(h, dev);
+    if (!b) return dev + ' has no router ospf process.';
+    const nets = b.lines.map((l) => /^network (\S+) (\S+) area (?:0|0\.0\.0\.0)$/.exec(l)).filter(Boolean);
+    for (const name of [].concat(ifcs)) {
+      const i = intf(h, dev, name), ip = i && i.ip;
+      if (!ip || !ip.addr) return S(name) + ' on ' + dev + ' has no IPv4 address.';
+      const hit = nets.some((m) => { const w = PT.ip.ip2n(m[2]); return ((PT.ip.ip2n(ip.addr) ^ PT.ip.ip2n(m[1])) & ~w) === 0; });
+      if (!hit && !i.has(/^ip ospf \d+ area (0|0\.0\.0\.0)$/)) return 'No OSPF network statement on ' + dev + ' covers ' + S(name) + ' (' + ip.addr + ') in area 0.';
+    }
+    return true;
+  };
+  K.passive = (dev, ifc) => (h) => {
+    const b = ospf(h, dev), key = PT.ifKey(ifc);
+    const names = (re) => (b ? b.lines : []).map((l) => re.exec(l)).filter(Boolean).map((m) => PT.ifKey(m[1]));
+    const all = !!b && b.lines.includes('passive-interface default');
+    return (all ? !names(/^no passive-interface (.+)$/).includes(key) : names(/^passive-interface (.+)$/).includes(key)) || S(ifc) + ' on ' + dev + ' is not passive.';
+  };
+  K.ospfFull = (dev, ids) => (h) => { const n = h.ospfnbr(dev); const miss = ids.filter((id) => !n.full(id)); return !miss.length || dev + ' has no FULL adjacency with ' + miss.join(', ') + '.'; };
+
+  /* ---------- ACL and NAT ---------- */
+  /* The ACL applied to an interface decides each case as expected. cases: [packet, 'permit' | 'deny', what it is] */
+  K.aclOn = (dev, ifc, dir, cases) => (h) => {
+    const i = intf(h, dev, ifc);
+    const m = i && i.get(new RegExp('^ip access-group (\\S+) ' + dir + '$'));
+    if (!m) return 'No ACL is applied ' + dir + ' on ' + S(ifc) + ' of ' + dev + '.';
+    return aclCases(h, dev, m[1], cases);
+  };
+  function aclCases(h, dev, name, cases) {
+    const acl = h.run(dev).acl(name);
+    if (!acl) return 'ACL ' + name + ' does not exist on ' + dev + '.';
+    for (const [pkt, want, what] of cases) if (acl.test(pkt) !== want) return 'ACL ' + name + ' should ' + want + ' ' + what + '.';
+    return true;
+  }
+  K.vtyAcl = (dev, a, b, cases) => (h) => {
+    let name = null;
+    const all = h.run(dev).vty(a, b, (l) => { const m = l.lines.map((x) => /^access-class (\S+) in/.exec(x)).find(Boolean); name = name || (m && m[1]); return !!m && m[1] === name; });
+    return all ? aclCases(h, dev, name, cases) : 'vty ' + a + '–' + b + ' on ' + dev + ' need the same access-class … in.';
+  };
+  K.natSide = (dev, ifc, side) => (h) => { const i = intf(h, dev, ifc); return (!!i && i.has(new RegExp('^ip nat ' + side + '$'))) || S(ifc) + ' on ' + dev + ' is not marked ip nat ' + side + '.'; };
+  K.translated = (dev, local, global) => (h) => h.nat(dev).has(local, global) || local + ' is not translated to ' + global + ' in show ip nat translations. Ping again, then run the command at once.';
+
   /* ---------- end devices ---------- */
   K.ping = (src, target) => (h) => h.pinged(src, target) || 'The ping from ' + src + ' to ' + target + ' failed. Fix the problem, ping again and paste the new output.';
   K.noPing = (src, target) => (h) => h.pingFailed(src, target) || 'The ping from ' + src + ' to ' + target + ' succeeded, but it should fail here.';

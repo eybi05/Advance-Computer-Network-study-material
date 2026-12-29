@@ -98,7 +98,33 @@
     return api;
   }
 
+  /* Open-ended question: write an answer; the points it contains are ticked in selfGrade() afterwards. */
+  function makeOpen(q) {
+    const ta = h('textarea', { class: 'input open-answer', id: 'open-' + q.id, rows: 7, 'aria-label': 'Your answer', placeholder: 'Write your answer as you would on paper…' });
+    const api = {
+      el: h('div', null, h('p', { class: 'small muted' }, 'Open-ended. You compare your answer with a model answer afterwards.'), ta),
+      input: ta,
+      ready: () => ta.value.trim().length > 0,
+      grade: () => ({ ok: false, given: ta.value.trim(), correct: q.a, open: true }),
+      lock() { ta.disabled = true; },
+    };
+    ta.addEventListener('input', () => api.onChange && api.onChange());
+    return api;
+  }
+  /* An open answer counts as correct when it names at least two thirds of the points. */
+  function selfGrade(r) {
+    const need = Math.ceil(r.q.points.length * 2 / 3);
+    const verdict = h('p', { class: 'small', 'aria-live': 'polite', style: { margin: '8px 0 0' } });
+    const boxes = r.q.points.map((p) => h('input', { type: 'checkbox' }));
+    const paint = () => { const n = boxes.filter((b) => b.checked).length; r.ok = n >= need; verdict.textContent = n + ' of ' + boxes.length + ' points. ' + (r.ok ? 'Counts as correct.' : need + ' needed to count as correct.'); };
+    boxes.forEach((b) => b.addEventListener('change', paint));
+    paint();
+    return h('div', { class: 'self-grade' }, h('div', { class: 'model' }, h('strong', null, 'Model answer: '), r.q.a),
+      h('fieldset', null, h('legend', null, 'Tick every point your answer contains'), ...r.q.points.map((p, i) => h('label', null, boxes[i], h('span', null, p)))), verdict);
+  }
+
   function makeQuestion(q) {
+    if (q.type === 'open') return makeOpen(q);
     if (q.type === 'order') return makeOrder(q);
     if (q.type === 'match') return makeMatch(q);
     if (q.type === 'cli') return makeCli(q);
@@ -129,7 +155,7 @@
     function onKey(e) {
       if (!wrap.isConnected) { document.removeEventListener('keydown', onKey); return; }
       const tag = (e.target && e.target.tagName) || '';
-      if (e.key === 'Enter' && (tag !== 'BUTTON' && tag !== 'SELECT' && tag !== 'A')) { e.preventDefault(); primary.click(); return; }
+      if (e.key === 'Enter' && !['BUTTON', 'SELECT', 'A', 'TEXTAREA'].includes(tag)) { e.preventDefault(); primary.click(); return; }
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (/^[1-9]$/.test(e.key) && cur && cur.key && !checked) cur.key(Number(e.key));
     }
@@ -160,10 +186,11 @@
         results.push(Object.assign({ q }, g));
         checked = true;
         cur.lock(true);
-        fb.appendChild(h('div', { class: 'feedback ' + (g.ok ? 'ok' : 'bad') },
+        if (g.open) fb.appendChild(selfGrade(results[results.length - 1]));
+        else fb.appendChild(h('div', { class: 'feedback ' + (g.ok ? 'ok' : 'bad') },
           h('strong', null, g.ok ? 'Correct.' : 'Not quite.'), ' ', g.why && !g.ok ? h('span', null, g.why + ' ') : null,
           !g.ok ? h('div', null, h('span', { class: 'muted' }, 'Answer: '), q.type === 'cli' ? h('code', null, g.correct) : g.correct) : null));
-        fb.appendChild(h('div', { class: 'explain-box', html: q.ex }));
+        if (!g.open) fb.appendChild(h('div', { class: 'explain-box', html: q.ex }));
         primary.textContent = i === questions.length - 1 ? 'See results' : 'Next question';
         primary.disabled = false;
         primary.focus();
@@ -181,6 +208,7 @@
       if (q.type === 'multi') return q.o.slice(0, q.n).join('; ');
       if (q.type === 'order') return q.items.join(' → ');
       if (q.type === 'match') return q.pairs.map((p) => p[0] + ' = ' + p[1]).join('; ');
+      if (q.type === 'open') return q.a;
       return q.answer;
     }
     function tick() {
@@ -190,15 +218,27 @@
         const el = document.getElementById('qtimer');
         const left = Math.max(0, deadline - Date.now());
         if (el) el.textContent = Math.floor(left / 60000) + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0') + ' left';
-        if (left <= 0) { clearInterval(timer); for (let k = results.length; k < questions.length; k++) results.push({ q: questions[k], ok: false, given: '(time ran out)', correct: correctText(questions[k]) }); finish(true); }
+        if (left <= 0) { clearInterval(timer); if (exam && cur.ready() && questions[i].type === 'open') results.push(Object.assign({ q: questions[i] }, cur.grade())); for (let k = results.length; k < questions.length; k++) results.push({ q: questions[k], ok: false, given: '(time ran out)', correct: correctText(questions[k]) }); finish(true); }
         if (!wrap.isConnected) clearInterval(timer);
       };
       upd();
       timer = setInterval(upd, 1000);
     }
+    /* In an exam the written answers are graded after the clock stops. */
+    function gradeOpen(list, timeout) {
+      wrap.innerHTML = '';
+      wrap.append(h('h2', null, 'Grade your written answers'), h('p', { class: 'muted' }, (timeout ? 'Time ran out. ' : '') + 'Compare each answer with the model answer and be strict: tick a point only if you really wrote it.'),
+        h('div', { class: 'stack' }, ...list.map((r) => h('div', { class: 'qcard' }, h('div', { class: 'qtext', html: r.q.q }), h('p', { class: 'given' }, r.given), selfGrade(r)))),
+        h('div', { class: 'btn-row', style: { marginTop: '16px' } }, h('button', { class: 'btn primary', type: 'button', onclick: () => showResult(timeout) }, 'See results')));
+      window.scrollTo(0, 0);
+    }
     function finish(timeout) {
       clearInterval(timer);
       document.removeEventListener('keydown', onKey);
+      const written = exam ? results.filter((r) => r.open) : [];
+      if (written.length) gradeOpen(written, timeout); else showResult(timeout);
+    }
+    function showResult(timeout) {
       const st = App.state();
       for (const r of results) {
         const s = st.quiz.q[r.q.id] = st.quiz.q[r.q.id] || { right: 0, wrong: 0 };
@@ -269,14 +309,14 @@
 
   function quizHome(page) {
     App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Quizzes' }], title: 'Quizzes',
-      lead: SRWE.quiz.length + ' questions across all ' + App.topics().length + ' topics: multiple choice, ordering, matching and typed IOS commands. Every answer comes with an explanation.' });
+      lead: SRWE.quiz.length + ' questions across all ' + App.topics().length + ' topics: multiple choice, ordering, matching, typed IOS commands and open-ended questions. Every answer comes with an explanation.' });
     const mistakes = App.mistakes();
     const best = (s) => { const b = App.bestQuiz(s); return b === null ? h('span', { class: 'pill' }, 'not taken') : h('span', { class: 'pill ' + (b >= 0.8 ? 'ok' : 'warn') }, 'best ' + Math.round(b * 100) + '%'); };
     page.appendChild(h('div', { class: 'grid three' },
       h('div', { class: 'card stack' }, h('h3', null, 'Mixed review'), h('p', { class: 'muted', style: { margin: 0 } }, '20 random questions from every module.'), h('div', null, h('a', { class: 'btn primary', href: '#quiz-mixed' }, 'Start'))),
       h('div', { class: 'card stack' }, h('h3', null, 'Your mistakes'), h('p', { class: 'muted', style: { margin: 0 } }, mistakes.length ? mistakes.length + ' questions you got wrong last time.' : 'Nothing to retry yet.'),
         h('div', null, h('a', { class: 'btn', href: '#quiz-mistakes', 'aria-disabled': mistakes.length ? null : 'true', style: mistakes.length ? null : { pointerEvents: 'none', opacity: 0.5 } }, 'Retry'))),
-      h('div', { class: 'card stack' }, h('h3', null, 'Practice exams'), h('p', { class: 'muted', style: { margin: 0 } }, 'Timed exams for each course checkpoint (modules 1–4, 5–6, 7–9, 10–13, 14–16) and a final.'), h('div', null, h('a', { class: 'btn', href: '#exam' }, 'Open')))));
+      h('div', { class: 'card stack' }, h('h3', null, 'Practice exams'), h('p', { class: 'muted', style: { margin: 0 } }, 'A mock of the announced final, plus timed exams for each course checkpoint.'), h('div', null, h('a', { class: 'btn', href: '#exam' }, 'Open')))));
     page.appendChild(h('div', { class: 'section-title' }, h('h2', null, 'Module quizzes')));
     page.appendChild(h('div', { class: 'grid four' }, ...App.modules().map((m) => h('div', { class: 'card stack' }, h('div', { class: 'eyebrow', style: { margin: 0 } }, 'Module ' + m.num), h('strong', null, m.title),
       best('module:m' + m.num), h('div', null, h('a', { class: 'btn small', href: '#quiz-m' + m.num }, '20 questions'))))));
@@ -285,16 +325,8 @@
       h('div', { class: 'grow' }, h('div', { class: 'ttl' }, t.id + ' ' + t.title), h('div', { class: 'small muted' }, App.questionsFor(t.id).length + ' questions')), best('topic:' + t.id)))));
   }
 
-  /* Course exams: the checkpoint exams of SRWE v7 plus a final. */
-  const EXAMS = [
-    { key: 'm1-4', mods: [1, 2, 3, 4], title: 'Modules 1–4: Switching Concepts, VLANs and Inter-VLAN Routing', n: 40, min: 60 },
-    { key: 'm5-6', mods: [5, 6], title: 'Modules 5–6: Redundant Networks', n: 30, min: 45 },
-    { key: 'm7-9', mods: [7, 8, 9], title: 'Modules 7–9: Available and Reliable Networks', n: 36, min: 50 },
-    { key: 'm10-13', mods: [10, 11, 12, 13], title: 'Modules 10–13: L2 Security and WLANs', n: 40, min: 60 },
-    { key: 'm14-16', mods: [14, 15, 16], title: 'Modules 14–16: Routing Concepts and Configuration', n: 30, min: 45 },
-    { key: 'final', mods: [], title: 'Final exam: all 16 modules', n: 64, min: 90 },
-  ];
-  App.EXAMS = EXAMS;
+  /* Practice exams are defined in js/data/course.js. */
+  const EXAMS = SRWE.course.exams;
   const examScope = (key) => 'exam:' + key;
   App.route('exam', function (page, arg) {
     const go = /-go$/.test(arg || '');
@@ -302,7 +334,7 @@
     const ex = EXAMS.find((e) => e.key === key);
     if (!ex) {
       App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Practice exams' }], title: 'Practice exams',
-        lead: 'One exam per checkpoint of the course, plus a final. Questions are balanced across the modules, the clock runs, and you get no feedback until you finish.' });
+        lead: 'A mock of the announced final, one exam per checkpoint of the course, and a full review. Questions are balanced across their topics, the clock runs, and you get no feedback until you finish.' });
       page.appendChild(h('div', { class: 'list' }, ...EXAMS.map((e) => {
         const b = App.bestQuiz(examScope(e.key)) !== null ? App.bestQuiz(examScope(e.key)) : e.key === 'm1-4' ? App.bestQuiz('exam') : null;
         return h('a', { class: 'list-item', href: '#exam-' + e.key },
@@ -311,25 +343,20 @@
       })));
       return;
     }
-    const mods = ex.mods.length ? ex.mods : App.modules().map((m) => m.num);
-    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Practice exams', href: 'exam' }, { label: ex.title }], title: 'Practice exam', eyebrow: ex.title,
-      lead: ex.n + ' questions balanced across modules ' + mods[0] + '–' + mods[mods.length - 1] + ', ' + ex.min + ' minutes, no feedback until you finish.' });
+    const over = ex.areas ? ex.areas.length + ' exam areas' : (ex.mods || App.modules()).length + ' modules';
+    const NAMES = { mc: 'single-answer', multi: 'multiple-answer', open: 'open-ended' };
+    App.pageHead(page, { crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Practice exams', href: 'exam' }, { label: ex.title }], title: ex.title,
+      lead: ex.n + ' questions balanced across ' + over + ', ' + ex.min + ' minutes, no feedback until you finish.' });
     if (!go) {
       const hist = App.state().quiz.attempts.filter((a) => a.scope === examScope(ex.key) || (ex.key === 'm1-4' && a.scope === 'exam')).slice(-5).reverse();
       page.appendChild(h('div', { class: 'card stack', style: { maxWidth: '760px' } },
-        h('ul', { style: { margin: 0 } }, h('li', null, 'About ' + Math.round(ex.n / mods.length) + ' questions from each module, mixed types including typed commands.'), h('li', null, 'You can skip a question; skipped questions count as wrong.'),
+        h('ul', { style: { margin: 0 } }, h('li', null, ex.types ? Object.entries(ex.types).map(([k, n]) => n + ' ' + NAMES[k]).join(', ') + ' questions. The real number of questions and the time per stage are not announced.' : 'Mixed question types, including typed commands and open-ended questions.'), h('li', null, 'You can skip a question; skipped questions count as wrong.'),
           h('li', null, 'At the end you get a score per topic and a review of every miss.')),
         hist.length ? h('div', null, h('strong', null, 'Recent attempts: '), hist.map((a) => Math.round(a.score / a.total * 100) + '%').join(', ')) : null,
         h('div', null, h('a', { class: 'btn primary', href: '#exam-' + ex.key + '-go' }, App.icon('clock', 16), 'Start the exam'))));
       return;
     }
-    const per = Math.ceil(ex.n / mods.length);
-    let qs = [];
-    for (const n of mods) {
-      const m = App.modules().find((x) => x.num === n);
-      if (m) qs = qs.concat(App.shuffle(SRWE.quiz.filter((q) => m.topics.some((t) => t.id === q.t))).slice(0, per));
-    }
-    Practice.runQuiz(page, App.shuffle(qs).slice(0, ex.n), { scope: examScope(ex.key), exam: true, timeLimit: ex.min * 60, title: 'Exam', back: 'exam-' + ex.key });
+    Practice.runQuiz(page, App.examQuestions(ex), { scope: examScope(ex.key), exam: true, timeLimit: ex.min * 60, title: 'Exam', back: 'exam-' + ex.key });
   });
 
   /* ================= flashcards ================= */

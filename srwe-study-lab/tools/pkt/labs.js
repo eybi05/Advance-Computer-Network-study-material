@@ -23,7 +23,7 @@ for (const name of Object.keys(K)) {
     return check;
   };
 }
-['js/data/labs1.js', 'js/data/labs2.js', 'js/data/labs3.js'].forEach(run);
+fs.readdirSync(path.join(ROOT, 'js/data')).filter((f) => /^labs\d+\.js$/.test(f)).sort().forEach((f) => run('js/data/' + f));
 
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
 process.stdout.write(JSON.stringify(ctx.SRWE.labs.map((l) => ({

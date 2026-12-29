@@ -243,6 +243,7 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
           opts.slice(0, m ? Number(m[1]) : 1).forEach((o) => o.click());
           document.querySelectorAll('.qcard select').forEach((s) => { s.selectedIndex = 1; s.dispatchEvent(new Event('change')); });
           const cli = document.querySelector('.cli-q input'); if (cli) { cli.value = 'show version'; cli.dispatchEvent(new Event('input')); }
+          const ta = card.querySelector('textarea'); if (ta) { ta.value = 'my answer'; ta.dispatchEvent(new Event('input')); }
           if (!p.disabled) { p.click(); return 'checked'; }
           return 'stuck';
         })()`);
@@ -259,9 +260,67 @@ const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
 
   await check('practice exams list and start', async () => {
     await go('exam');
-    assert(await evaluate("document.querySelectorAll('.list-item').length") === 6, 'exam list');
+    assert(await evaluate("document.querySelectorAll('.list-item').length") === (await evaluate('SRWE.course.exams.length')), 'exam list');
     await go('exam-m1-4-go');
     assert(await evaluate("!!document.querySelector('.qcard') && /Question 1 of 40/.test(document.querySelector('.qhead').innerText)"), 'exam did not start');
+  });
+
+  await check('open-ended question: written answer, model answer, and the ticked points decide the result', async () => {
+    const run = async (tick) => {
+      await go('quiz-19.2');
+      await evaluate("(function(){ const p = document.getElementById('page'); p.innerHTML = ''; SRWE.Practice.runQuiz(p, SRWE.quiz.filter(q => q.id === 'o19.2-1'), { scope: 'ui-open' }); return true; })()");
+      assert(await evaluate("document.querySelector('.quiz .btn.primary').disabled"), 'Check is enabled without an answer');
+      await evaluate("(function(){ const t = document.querySelector('.qcard textarea'); t.value = 'line one'; t.dispatchEvent(new Event('input')); t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()");
+      assert(!(await evaluate("!!document.querySelector('.self-grade')")), 'Enter inside the answer submitted it');
+      await evaluate("document.querySelector('.quiz .btn.primary').click(); true");
+      assert((await evaluate("document.querySelector('.self-grade').innerText")).includes('overload'), 'no model answer');
+      await evaluate("[...document.querySelectorAll('.self-grade input')].slice(0, " + tick + ").forEach(c => c.click()); true");
+      await evaluate("document.querySelector('.quiz .btn.primary').click(); true");
+      return evaluate("document.querySelector('.result-hero').innerText");
+    };
+    assert(/1 of 1 correct/.test(await run(4)), '4 of 5 points should count as correct');
+    assert(/0 of 1 correct/.test(await run(2)), '2 of 5 points should not count');
+  });
+
+  await check('mock final: answers are graded at the end, before the result', async () => {
+    await go('exam-inft4732-go');
+    assert(await evaluate("/Question 1 of 40/.test(document.querySelector('.qhead').innerText)"), 'did not start');
+    let wrote = 0;
+    for (let i = 0; i < 40; i++) {
+      wrote += await evaluate(`(function(){ const t = document.querySelector('.qcard textarea');
+        if (!t) { [...document.querySelectorAll('.quiz .btn')].find(b => b.textContent === 'Skip').click(); return 0; }
+        t.value = 'essay'; t.dispatchEvent(new Event('input')); document.querySelector('.quiz .btn.primary').click(); return 1; })()`);
+    }
+    assert(wrote === 6, wrote + ' open questions');
+    assert(await evaluate("document.querySelectorAll('.self-grade').length") === 6 && !(await evaluate("!!document.querySelector('.result-hero')")), 'no grading step');
+    await evaluate("(function(){ document.querySelectorAll('.self-grade')[0].querySelectorAll('input').forEach(c => c.click()); document.querySelector('.quiz .btn.primary').click(); return true; })()");
+    assert(/1 of 40 correct/.test(await evaluate("document.querySelector('.result-hero').innerText")), 'result ' + (await evaluate("document.querySelector('.result-hero').innerText")));
+  });
+
+  await check('exam prep: countdown, every announced area, labs, command sheet, and before/after states', async () => {
+    await go('prep');
+    assert(await evaluate("document.querySelectorAll('.prep-area').length") === 12, 'areas');
+    assert(await evaluate("document.querySelectorAll('.sheet-block').length === SRWE.course.exam.sheet.length"), 'command sheet');
+    assert((await evaluate("document.getElementById('page').innerText")).includes('VPN'), 'exclusion not shown');
+    const c = await evaluate("(function(){ const s = Date.parse(SRWE.course.exam.start), e = Date.parse(SRWE.course.exam.end), f = SRWE.App.examCountdown; return [f(s - 90060000), f(s - 5400000), f(s + 1000), f(e + 1000)]; })()");
+    assert(JSON.stringify(c) === JSON.stringify(['1 day 1 h 1 min', '1 h 30 min', 'in progress', null]), JSON.stringify(c));
+    assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), 'page scrolls sideways');
+    await shot('ui-prep');
+    await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await sleep(200);
+    assert(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), 'sideways scroll on a phone');
+    await shot('ui-prep-phone');
+    await cmd('Emulation.clearDeviceMetricsOverride');
+    await cmd('Emulation.setEmulatedMedia', { media: 'print' });
+    await evaluate("document.body.classList.add('print-sheet'); true");
+    const seen = await evaluate("['#sheet', '.rail', '.topbar', '.prep-areas', '.prep-top'].map(q => document.querySelector(q).getClientRects().length > 0)");
+    const wide = await evaluate("document.querySelector('#sheet').getBoundingClientRect().width / window.innerWidth");
+    await shot('ui-prep-print');
+    await evaluate("document.body.classList.remove('print-sheet'); true");
+    await cmd('Emulation.setEmulatedMedia', { media: '' });
+    assert(JSON.stringify(seen) === '[true,false,false,false,false]' && wide > 0.9, 'print: visible ' + seen + ', sheet width ' + wide);
+    const e = await errors();
+    assert(!e, e);
   });
 
   await check('flashcards: reveal and rate with the keyboard', async () => {

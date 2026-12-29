@@ -19,8 +19,8 @@
     rail.appendChild(h('a', { class: 'brand', href: '#home' },
       h('span', { class: 'brand-mark', html: '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="6" width="18" height="10" rx="2" fill="none" stroke="#9eb0c4" stroke-width="1.6"/><circle cx="6.5" cy="11" r="1.7" fill="#3fb950"/><circle cx="11" cy="11" r="1.7" fill="#3fb950"/><circle cx="15.5" cy="11" r="1.7" fill="#f5a524"/></svg>' }),
       h('span', null, h('div', { class: 'brand-name' }, 'SRWE Study Lab'), h('div', { class: 'brand-sub' }, 'Modules 1–' + App.modules().length))));
-    const learn = h('nav', { class: 'nav-group', 'aria-label': 'Learn' }, h('div', { class: 'nav-label' }, 'Learn'), link('home', 'home', 'Dashboard'));
-    const BLOCKS = { 1: 'Modules 1–4', 5: 'Modules 5–6', 7: 'Modules 7–9', 10: 'Modules 10–13', 14: 'Modules 14–16' };
+    const learn = h('nav', { class: 'nav-group', 'aria-label': 'Learn' }, h('div', { class: 'nav-label' }, 'Learn'), link('home', 'home', 'Dashboard'), link('prep', 'flag', 'Exam prep'));
+    const BLOCKS = { 1: 'Modules 1–4', 5: 'Modules 5–6', 7: 'Modules 7–9', 10: 'Modules 10–13', 14: 'Modules 14–16', 17: 'Modules 17–20' };
     for (const m of App.modules()) {
       if (BLOCKS[m.num]) learn.appendChild(h('div', { class: 'nav-block' }, BLOCKS[m.num]));
       const open = activeMod === m.num;
@@ -111,6 +111,8 @@
         teacher.length ? h('div', { class: 'row', style: { marginTop: '14px' } }, h('a', { href: '#tlabs' }, h('strong', null, 'Instructor\'s activities done')), h('span', { class: 'spacer' }),
           h('span', { class: 'kv muted' }, teacher.filter((tl) => App.teacherDone(tl.id)).length + ' of ' + teacher.length)) : null,
         teacher.length ? h('div', { style: { marginTop: '10px' } }, bar(teacher.filter((tl) => App.teacherDone(tl.id)).length / teacher.length)) : null));
+    const left = App.examCountdown();
+    if (left) page.appendChild(h('a', { class: 'exam-strip', href: '#prep' }, App.icon('flag'), h('span', { class: 'grow' }, h('strong', null, SRWE.course.code + ' final: ' + (left === 'in progress' ? left : 'in ' + left)), h('span', { class: 'muted' }, SRWE.course.exam.when)), h('span', { class: 'go' }, 'Open exam prep', App.icon('arrowR', 16))));
     page.appendChild(h('div', { class: 'hero' }, nextCard, stats));
 
     page.appendChild(h('div', { class: 'section-title' }, h('h2', null, 'Modules'), h('span', { class: 'spacer' }),
@@ -140,13 +142,13 @@
       const m = App.modules().find((x) => x.num === n);
       App.pageHead(page, {
         crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Module ' + n }],
-        eyebrow: 'Module ' + n + ' · ' + m.deck, title: m.title, lead: 'Objective: ' + m.objective,
+        eyebrow: 'Module ' + n + ' · ' + (m.deck || m.source), title: m.title, lead: 'Objective: ' + m.objective,
         right: h('div', { class: 'btn-row' }, h('a', { class: 'btn', href: '#quiz-m' + n }, App.icon('list', 16), 'Module quiz'), h('a', { class: 'btn', href: '#cards-m' + n }, App.icon('cards', 16), 'Module flashcards')),
       });
       page.appendChild(h('div', { class: 'list' }, ...m.topics.map((t) => {
         const s = App.stages(t);
         return h('div', { class: 'list-item' },
-          h('div', { class: 'grow' }, h('div', { class: 'ttl' }, t.id + ' ' + t.title), h('div', { class: 'small muted' }, t.objective + ' · slides ' + t.slides)),
+          h('div', { class: 'grow' }, h('div', { class: 'ttl' }, t.id + ' ' + t.title), h('div', { class: 'small muted' }, t.objective + (t.slides ? ' · slides ' + t.slides : ''))),
           h('div', { class: 'btn-row' }, ...STAGES.map(([k, label]) => h('a', { class: 'btn small' + (s[k] === 'on' ? '' : ''), href: '#t-' + t.id + '-' + k, title: label },
             App.led(s[k]), label))));
       })));
@@ -174,7 +176,7 @@
     const s = App.stages(t);
     App.pageHead(page, {
       crumbs: [{ label: 'Dashboard', href: 'home' }, { label: 'Module ' + m.num + ': ' + m.title, href: 'm' + m.num }, { label: 'Topic ' + t.id }],
-      eyebrow: 'Topic ' + t.id + ' · slides ' + t.slides + ' of ' + m.deck,
+      eyebrow: 'Topic ' + t.id + ' · ' + App.sourceOf(t),
       title: t.title, lead: t.objective,
     });
     page.appendChild(h('nav', { class: 'stages', 'aria-label': 'Study stages' }, ...STAGES.map(([key, label, icon], i) =>
@@ -208,7 +210,7 @@
     btn.addEventListener('click', () => { if (st.read[t.id]) delete st.read[t.id]; else st.read[t.id] = Date.now(); App.save(); paint(); App.renderRail(); });
     paint();
     body.appendChild(h('div', { class: 'article-foot' }, btn, nextStageButton(t, 'read'),
-      h('span', { class: 'small muted' }, 'Source: slides ' + t.slides + ' of ' + t.module.deck)));
+      h('span', { class: 'small muted' }, 'Source: ' + App.sourceOf(t))));
   }
 
   function viewUnderstand(body, t) {
@@ -369,6 +371,6 @@
       h('div', { class: 'card stack' }, h('h3', null, 'Start over'), h('p', { class: 'muted', style: { margin: 0 } }, 'Clears every stage, quiz result, flashcard schedule and the output you pasted into labs.'),
         h('div', null, h('button', { class: 'btn danger', type: 'button', onclick: () => { confirmBox.hidden = false; } }, App.icon('reset', 16), 'Reset all progress')), confirmBox),
       h('div', { class: 'card' }, h('h3', null, 'About'), h('p', { class: 'muted', style: { margin: 0 } },
-        'Built from the ' + App.modules().length + ' SRWE v7 module decks in this folder, including the content of their screenshots. Labs run in your own Cisco Packet Tracer; this app checks the output you paste.'))));
+        'Modules 1–16 are built from the SRWE v7 module decks in this folder, including the content of their screenshots. Modules 17–20 come from standard CCNA material. Labs run in your own Cisco Packet Tracer; this app checks the output you paste.'))));
   });
 })(typeof window !== 'undefined' ? window : globalThis);

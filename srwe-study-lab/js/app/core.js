@@ -152,6 +152,19 @@
   App.teacherLabsFor = (t) => (SRWE.teacherLabs || []).filter((tl) => App.teacherTopics(tl).includes(t.id));
   App.drillsFor = (t) => SRWE.drills.filter((d) => d.t === t.id);
   App.questionsFor = (tid) => SRWE.quiz.filter((q) => q.t === tid);
+  /* Questions of a practice exam (SRWE.course.exams): drawn in turn from every area or module, so the
+     exam stays balanced; with ex.types it holds exactly that many questions of each type. */
+  App.examQuestions = function (ex) {
+    const groups = ex.areas ? ex.areas.map((a) => a.topics) : App.modules().filter((m) => !ex.mods || ex.mods.includes(m.num)).map((m) => m.topics.map((t) => t.id));
+    const out = [];
+    for (const [type, n] of ex.types ? Object.entries(ex.types) : [[null, ex.n]]) {
+      const pools = App.shuffle(groups).map((g) => App.shuffle(SRWE.quiz.filter((q) => g.includes(q.t) && (!type || q.type === type))));
+      for (let left = n; left > 0 && pools.some((p) => p.length);) for (const p of pools) if (left > 0 && p.length) { out.push(p.pop()); left--; }
+    }
+    return App.shuffle(out);
+  };
+  /* Where a topic's lesson comes from: slides of a deck, or the module's own source line. */
+  App.sourceOf = (t) => (t.module.deck ? 'slides ' + t.slides + ' of ' + t.module.deck : t.module.source);
   App.cardsFor = (tid) => SRWE.cards.filter((c) => c.t === tid);
 
   /* ---------------- progress model ----------------

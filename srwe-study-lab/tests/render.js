@@ -70,7 +70,7 @@ class Device {
       }
       if ((m = /^vlan ([\d,-]+)$/.exec(c))) { const ids = m[1].split(',').map(Number); for (const id of ids) if (!this.vlans.has(id)) this.vlans.set(id, 'VLAN' + String(id).padStart(4, '0')); ctx = { type: 'vlan', ids }; continue; }
       if ((m = /^no vlan (\d+)$/.exec(c))) { this.vlans.delete(Number(m[1])); ctx = null; continue; }
-      if ((m = /^(router ospf \d+|ip dhcp pool \S+|ipv6 dhcp pool \S+|radius server \S+)$/.exec(c))) {
+      if ((m = /^(router ospf \d+|ip dhcp pool \S+|ipv6 dhcp pool \S+|radius server \S+|ip access-list (?:standard|extended) \S+)$/.exec(c))) {
         let b = this.blocks.find((x) => x.head === m[1]);
         if (!b) { b = { head: m[1], lines: [] }; this.blocks.push(b); }
         ctx = { type: 'block', b };

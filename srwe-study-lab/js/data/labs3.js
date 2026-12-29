@@ -233,7 +233,7 @@
     id: 'm14-routing-table', module: 14, topics: ['14.1', '14.3', '14.4', '14.5'], level: 'Guided', minutes: 30,
     title: 'Basic Router Configuration Review and the Routing Table',
     goal: 'Configure R1 the way module 14 reviews it, then read every part of its routing table.',
-    scenario: '<p>R2 is configured already and runs OSPF (OSPF configuration itself is beyond the scope of this course; R1\'s OSPF lines are in the starting configuration). Configure R1\'s basic settings and dual-stack interfaces with the link-local addresses from the deck, then interpret the routing table.</p>',
+    scenario: '<p>R2 is configured already and runs OSPF (you configure OSPF yourself in module 17; R1\'s OSPF lines are in the starting configuration). Configure R1\'s basic settings and dual-stack interfaces with the link-local addresses from the deck, then interpret the routing table.</p>',
     devices: [{ id: 'R1', type: 'router', model: RT, x: 28, y: 10 }, { id: 'R2', type: 'router', model: RT, x: 72, y: 10 },
       { id: 'PC1', type: 'pc', model: PC, x: 14, y: 40, note: '10.0.1.10' }, { id: 'PC2', type: 'pc', model: PC, x: 86, y: 40, note: '10.0.4.10' }],
     links: [['R1', 'G0/0/1', 'R2', 'G0/0/1', 'cross'], ['PC1', 'NIC', 'R1', 'G0/0/0', 'cross'], ['PC2', 'NIC', 'R2', 'G0/0/0', 'cross']],
